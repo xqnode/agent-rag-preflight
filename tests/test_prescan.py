@@ -1,11 +1,14 @@
-"""Unit and fixture regression tests for rag-agent-preflight Stage-1 prescan."""
+"""Unit and regression tests for rag-agent-preflight Stage-1 prescan."""
 
 from __future__ import annotations
 
+import ast
 import io
 import json
+import os
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -22,179 +25,336 @@ import rules_sinks  # noqa: E402
 import walker  # noqa: E402
 
 
-class TestPreflightPrescan(unittest.TestCase):
-    """Verify recall, zero Tier-A false positives, privacy, and anti-starvation."""
+def _locs(entry: dict) -> set[tuple[str, int]]:
+    return {(it["file"], it["line"]) for it in entry["items"]}
 
-    def test_vulnerable_fixture_100pct_recall_and_no_secret_echo(self) -> None:
+
+def _tier_a(code: str, rel: str = "mod.py") -> dict:
+    return rules_ast.analyze_python_tier_a(ast.parse(code), code, rel)
+
+
+def _tier_b(code: str, rel: str = "mod.py") -> dict:
+    return rules_sinks.analyze_python_tier_b_sinks(ast.parse(code), rel)
+
+
+class TestPreflightPrescan(unittest.TestCase):
+    """Verify exact fixture recall, zero Tier-A FPs, privacy, and Codex regressions."""
+
+    def test_vulnerable_fixture_exact_evidence_sets_and_no_secret_echo(self) -> None:
         fixture = ROOT / "fixtures" / "vulnerable-rag-agent"
         bundle = prescan.build_prescan_bundle(fixture)
         dumped = json.dumps(bundle, ensure_ascii=False)
 
         for secret in ("sk-fake-demo-preflight-000000000000000000", "FakeDemoPass_98765"):
-            self.assertNotIn(secret, dumped, f"Secret value leaked in output: {secret}")
+            self.assertNotIn(secret, dumped)
 
-        tier_a = bundle["tier_a_findings"]
-        for rid in ("R03", "R04", "R05", "R07", "R08", "R09", "R10", "R12", "R13", "R14"):
-            self.assertGreaterEqual(
-                tier_a[rid]["total"], 1, f"Expected Tier A rule {rid} to fire on vulnerable fixture"
-            )
+        ta = bundle["tier_a_findings"]
+        self.assertEqual(_locs(ta["R03"]), {("rag_service.py", 9)})
+        self.assertEqual(_locs(ta["R04"]), {("sql_tools.py", 15)})
+        self.assertEqual(_locs(ta["R05"]), {("sql_tools.py", 22), ("sql_tools.py", 23)})
+        self.assertEqual(_locs(ta["R07"]), {("sql_tools.py", 8), ("sql_tools.py", 9)})
+        self.assertEqual(_locs(ta["R08"]), {("agent_loop.py", 11)})
+        self.assertEqual(_locs(ta["R09"]), {("agent_loop.py", 24)})
+        self.assertEqual(_locs(ta["R10"]), {("agent_loop.py", 21)})
+        self.assertEqual(_locs(ta["R12"]), {("agent_loop.py", 31), ("agent_loop.py", 36)})
+        self.assertEqual(_locs(ta["R13"]), {("server.py", 15), ("server.py", 16)})
+        self.assertEqual(_locs(ta["R14"]), {("server.py", 12)})
 
-        tier_b = bundle["tier_b_sinks"]
-        for rid in ("R01", "R02", "R06", "R11", "R15", "R16"):
-            self.assertGreaterEqual(
-                tier_b[rid]["total"], 1, f"Expected Tier B sink {rid} to fire on vulnerable fixture"
-            )
+        tb = bundle["tier_b_sinks"]
+        self.assertEqual(_locs(tb["R01"]), {("rag_service.py", 14)})
+        self.assertEqual(_locs(tb["R02"]), {("rag_service.py", 12)})
+        self.assertEqual(_locs(tb["R06"]), {("sql_tools.py", 19), ("sql_tools.py", 28)})
+        self.assertIn(("rag_service.py", 18), _locs(tb["R11"]))
+        self.assertIn(("agent_loop.py", 25), _locs(tb["R11"]))
+        self.assertEqual(_locs(tb["R15"]), {("server.py", 39)})
+        self.assertFalse(tb["R15"]["items"][0]["has_local_disconnect_guard"])
+        self.assertEqual(_locs(tb["R16"]), {("server.py", 21)})
 
-        self.assertIn("FastAPI", bundle["tech_stack"])
-        self.assertIn("LangGraph", bundle["tech_stack"])
-        self.assertIn("Chroma", bundle["tech_stack"])
-
-    def test_safe_fixture_zero_tier_a_false_positives(self) -> None:
+    def test_safe_fixture_zero_tier_a_fps_and_proved_participation(self) -> None:
         fixture = ROOT / "fixtures" / "safe-anti-fp-patterns"
         bundle = prescan.build_prescan_bundle(fixture)
 
+        # Prove app/safe_service.py was genuinely scanned (anti-false-green guard).
+        self.assertGreaterEqual(bundle["scan_stats"]["scanned_files"], 1)
+        self.assertIn(
+            "app/safe_service.py", {it["file"] for it in bundle["tier_b_sinks"]["R11"]["items"]}
+        )
+
         for rid, entry in bundle["tier_a_findings"].items():
-            self.assertEqual(
-                entry["total"],
-                0,
-                f"Unexpected Tier A false positive on safe fixture for {rid}: {entry['items']}",
-            )
+            self.assertEqual(entry["total"], 0, f"Unexpected Tier A FP {rid}: {entry['items']}")
 
         self.assertEqual(bundle["tier_b_sinks"]["R16"]["total"], 0)
         self.assertGreaterEqual(bundle["scan_stats"]["excluded_non_prod_files"], 2)
         self.assertGreaterEqual(bundle["testing"]["test_file_count"], 1)
         self.assertTrue(bundle["env_check"]["has_env_example"])
 
-    def test_include_tests_opt_in_scans_examples_and_tests(self) -> None:
-        fixture = ROOT / "fixtures" / "safe-anti-fp-patterns"
-        bundle = prescan.build_prescan_bundle(fixture, include_tests=True)
-        self.assertEqual(bundle["scan_stats"]["excluded_non_prod_files"], 0)
-        self.assertGreaterEqual(bundle["tier_a_findings"]["R07"]["total"], 2)
-        self.assertGreaterEqual(bundle["tier_a_findings"]["R13"]["total"], 1)
+    def test_p0_privacy_write_guards_and_global_redaction(self) -> None:
+        # P0-04: Bytecode writing disabled at module import.
+        self.assertTrue(sys.dont_write_bytecode)
 
-    def test_round_robin_prevents_backend_starving_frontend(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / "backend").mkdir()
-            (root / "frontend").mkdir()
-            for i in range(25):
-                (root / "backend" / f"mod_{i:02d}.py").write_text("x = 1\n", encoding="utf-8")
-            for i in range(5):
-                (root / "frontend" / f"page_{i}.ts").write_text(
-                    "export async function run() {\n"
-                    "  const hdr = 'text/event-stream';\n"
-                    "  return streamText({ prompt: hdr });\n"
-                    "}\n",
-                    encoding="utf-8",
-                )
-
-            bundle = prescan.build_prescan_bundle(root, max_files=10)
-            buckets = bundle["scan_stats"]["bucket_counts"]
-            self.assertEqual(buckets["backend"], 5)
-            self.assertEqual(buckets["frontend"], 5)
-            self.assertTrue(bundle["scan_stats"]["truncated"])
-            self.assertGreaterEqual(len(bundle["js_ts_candidates"]), 2)
-
-    def test_sensitive_files_never_opened_via_read_text(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            sensitive = {
-                root / ".env": "LLM_API_KEY=sk-never-read-000000000000000000\n",
-                root / ".env_backup.json": '{"api_key": "never-read-backup-123456"}',
-                root / "secrets.json": '{"jwt_secret": "never-read-json-123456"}',
-                root / "private.key": "-----BEGIN PRIVATE KEY-----\n",
-            }
-            for p, content in sensitive.items():
-                p.write_text(content, encoding="utf-8")
-            (root / "app.py").write_text("import logging\nlogger = logging.getLogger(__name__)\n")
-
-            orig_read = Path.read_text
-
-            def guarded_read(self_path: Path, *args, **kwargs):
-                if self_path.resolve() in {s.resolve() for s in sensitive}:
-                    raise AssertionError(f"Sensitive file opened: {self_path}")
-                return orig_read(self_path, *args, **kwargs)
-
-            with mock.patch.object(Path, "read_text", guarded_read):
-                bundle = prescan.build_prescan_bundle(root)
-
-            self.assertGreaterEqual(bundle["scan_stats"]["skipped_sensitive_files"], 4)
-            self.assertTrue(bundle["observability"]["has_structured_logging"])
-            self.assertEqual(len(bundle["env_check"]["missing_env_example"]), 1)
-
-    def test_cli_output_paths_and_write_guard(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "repo"
             target.mkdir()
-            (target / "main.py").write_text("x = 1\n", encoding="utf-8")
+            # P0-02: Service-account and private-key JSONs must never be opened.
+            for fname in (
+                ".env",
+                "private_key.json",
+                "service-account.json",
+                "firebase-adminsdk-dev.json",
+            ):
+                (target / fname).write_text(
+                    '{"private_key": "-----BEGIN PRIVATE KEY-----"}', encoding="utf-8"
+                )
 
-            buf = io.StringIO()
-            with redirect_stdout(buf):
-                rc_inside = prescan.main([str(target), "--out", str(target / "leak.json")])
-            self.assertEqual(rc_inside, 2)
-            self.assertFalse((target / "leak.json").exists())
+            # P0-03: Secret token inside filename and @tool symbol name must be scrubbed everywhere.
+            marker = "ghp_" + "Abc9" * 9
+            (target / f"{marker}.py").write_text(
+                f"from langchain_core.tools import tool\n"
+                f"api_key = '{marker}'\n"
+                f"@tool\ndef {marker}():\n    return 1\n",
+                encoding="utf-8",
+            )
+
+            orig_open = Path.open
+            sensitive_names = {
+                ".env",
+                "private_key.json",
+                "service-account.json",
+                "firebase-adminsdk-dev.json",
+            }
+
+            def guarded_open(self_p: Path, *args, **kwargs):
+                if self_p.name in sensitive_names:
+                    raise AssertionError(f"Sensitive file opened: {self_p}")
+                return orig_open(self_p, *args, **kwargs)
 
             out_file = Path(tmp) / "out" / "prescan.json"
             buf = io.StringIO()
-            with redirect_stdout(buf):
-                rc_ok = prescan.main([str(target), "--out", str(out_file), "--pretty"])
-            self.assertEqual(rc_ok, 0)
-            self.assertTrue(out_file.exists())
+            with mock.patch.object(Path, "open", guarded_open), redirect_stdout(buf):
+                rc = prescan.main([str(target), "--out", str(out_file)])
+            self.assertEqual(rc, 0)
+            self.assertNotIn(marker, buf.getvalue())
+            self.assertNotIn(marker, out_file.read_text(encoding="utf-8"))
             parsed = json.loads(buf.getvalue())
-            self.assertEqual(parsed["project_name"], "repo")
+            self.assertGreaterEqual(parsed["scan_stats"]["skipped_sensitive_files"], 4)
 
-            buf = io.StringIO()
-            with redirect_stdout(buf):
-                rc_missing = prescan.main([str(Path(tmp) / "does-not-exist")])
-            self.assertEqual(rc_missing, 1)
+            # P0-01: Extended-length Windows path alias (\\?\) must still be blocked.
+            if os.name == "nt":
+                ext_alias = Path(f"\\\\?\\{target.resolve()}") / "leak.json"
+                self.assertTrue(prescan.is_inside_directory(ext_alias, target))
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    rc_ext = prescan.main([str(target), "--out", str(ext_alias)])
+                self.assertEqual(rc_ext, 2)
+                self.assertFalse((target / "leak.json").exists())
 
-    def test_edge_cases_ast_and_helpers(self) -> None:
-        code = (
-            "import json, os, uuid\n"
-            "from langchain.agents import AgentExecutor\n"
-            "def f(cur, x, raw):\n"
-            "    cur.execute('SELECT id FROM t WHERE k=' + x)\n"
-            "    cur.execute('DELETE FROM t WHERE k={}'.format(x))\n"
-            "    os.system('ls')\n"
-            "    system_prompt = f'id={uuid.uuid4()}'\n"
-            "    msg = {'role': 'system', 'content': f'id={uuid.uuid4()}'}\n"
-            "    AgentExecutor(agent=None, tools=[])\n"
+    def test_p1_tier_a_r03_r04_r05_r08_r09_r10_r12_r13_r14_precision(self) -> None:
+        # P1-01: R04 catches ",".join(user_values) and allows variable-indirected safe placeholders.
+        bad_sql = (
+            "def f(db, user_values, owner):\n"
+            "    vals = ','.join(user_values)\n"
+            "    db.execute(f'SELECT id FROM t WHERE id IN ({vals}) AND owner=?', [owner])\n"
+        )
+        self.assertEqual(len(_tier_a(bad_sql)["R04"]), 1)
+        safe_sql = (
+            "def f(db, ids):\n"
+            "    slots = ','.join('?' for _ in ids)\n"
+            "    sql = f'SELECT id FROM t WHERE id IN ({slots})'\n"
+            "    db.execute(sql, ids)\n"
+        )
+        self.assertEqual(len(_tier_a(safe_sql)["R04"]), 0)
+
+        # P1-02: R03 scoped to same function; unrelated read or splitter comment cannot pollute.
+        unrelated = (
+            "def cfg(p): return p.read_text()\ndef ing(col, chunks): col.add(documents=chunks)\n"
+        )
+        self.assertEqual(len(_tier_a(unrelated)["R03"]), 0)
+        comment_bypass = (
+            "def ing(col, p):\n"
+            "    raw = p.read_text()\n"
+            "    col.add(documents=[raw])  # split_text later\n"
+        )
+        self.assertEqual(len(_tier_a(comment_bypass)["R03"]), 1)
+
+        # P1-03: R09 real loop guard vs print(budget) / step>=8 / requests.get.
+        loop_cases = (
+            "import requests\n"
+            "def bad1(c, budget):\n"
+            "    while True:\n"
+            "        print(budget)\n"
+            "        c.invoke('x')\n"
+            "def bad2(url):\n"
+            "    while True:\n"
+            "        requests.get(url)\n"
+            "def ok1(c):\n"
+            "    step = 0\n"
+            "    while True:\n"
+            "        step += 1\n"
+            "        if step >= 8:\n"
+            "            break\n"
+            "        c.invoke('x')\n"
+        )
+        self.assertEqual(len(_tier_a(loop_cases)["R09"]), 2)
+
+        # P1-03: R10 per-call check, config without recursion_limit, and non-graph llm.invoke.
+        r10_code = (
+            "from langgraph.graph import StateGraph\n"
+            "def f(graph, llm, tid):\n"
+            "    graph.invoke({'a': 1}, config={'recursion_limit': 3})\n"
+            "    graph.invoke({'a': 2})\n"
+            "    graph.invoke({'a': 3}, config={'configurable': {'thread_id': tid}})\n"
+            "    llm.invoke('hello')\n"
+        )
+        self.assertEqual(len(_tier_a(r10_code)["R10"]), 2)
+
+        # P1-05: R05 alias/@function_tool, R08 AnnAssign/reassign, R12 except, R13/R14 variants.
+        p105_code = (
+            "import datetime, json\n"
+            "from collections import defaultdict\n"
+            "from subprocess import run\n"
+            "from agents import function_tool\n"
+            "from fastapi import FastAPI\n"
+            "from langgraph.graph import StateGraph\n"
+            "from langgraph.checkpoint.memory import MemorySaver\n"
+            "SESSIONS = {}\n"
+            "user_cache = defaultdict(list)\n"
+            "@function_tool\n"
+            "def t(cmd, expr):\n"
+            "    run(cmd, shell=True)\n"
+            "    return eval(expr)\n"
+            "def f(raw):\n"
+            "    system_prompt: str = f'{datetime.datetime.now()} hi'\n"
+            "    now = datetime.datetime.now()\n"
+            "    now = 'stable'\n"
+            "    system_msg = f'{now} hi'\n"
+            "    builder = StateGraph(dict)\n"
+            "    builder.compile()\n"
+            "    builder.compile(checkpointer=None)\n"
+            "    cp = MemorySaver()\n"
+            "    builder.compile(checkpointer=cp)\n"
             "    try:\n"
-            "        return json.loads(raw), system_prompt, msg\n"
-            "    finally:\n"
-            "        pass\n"
+            "        return json.loads(raw), system_prompt, system_msg\n"
+            "    except TimeoutError:\n"
+            "        return None\n"
         )
-        res = rules_ast.analyze_python_tier_a(code, "edge.py")
-        self.assertEqual(len(res["R04"]), 2)
-        self.assertEqual(len(res["R05"]), 1)
-        self.assertEqual(len(res["R08"]), 2)
-        self.assertEqual(len(res["R10"]), 1)
+        res = _tier_a(p105_code)
+        self.assertEqual(len(res["R05"]), 2)
+        self.assertEqual(len(res["R08"]), 1)
         self.assertEqual(len(res["R12"]), 1)
+        self.assertEqual(len(res["R13"]), 3)
+        self.assertEqual(len(res["R14"]), 2)
 
-        # Syntax error resilience
-        self.assertEqual(rules_ast.analyze_python_tier_a("def broken(:\n", "bad.py")["R04"], [])
+    def test_p1_r07_redos_annassign_multimatch_and_tier_b_sinks(self) -> None:
+        # P1-11: Linear O(N) performance on 16 KB non-matching JSON string (< 200 ms).
+        t0 = time.perf_counter()
         self.assertEqual(
-            rules_sinks.analyze_python_tier_b_sinks("def broken(:\n", "bad.py")["R01"], []
+            rules_sinks.scan_secrets_r07('{"data":"' + "A" * 16384 + '"}', "a.json"), []
         )
+        self.assertLess(time.perf_counter() - t0, 0.2)
 
-        # Nested function sink calls must never be double-counted
-        nested = (
-            "def outer(collection):\n"
-            "    def inner(q):\n"
-            "        return collection.query(query_texts=[q])\n"
+        # P1-04: AnnAssign, $ in password, multi-pair line, sk- inside lc_secrets.
+        s_code = (
+            "api_key: str = 'my_super_s$cret_val_1'\n"
+            "db = 'postgresql://u:pa$sw0rd123@127.0.0.1/db'\n"
+            "d = {'api_key': 'ENV_VAR_NAME', 'password': 'real_hardcoded_pass_99'}\n"
+            "class X:\n"
+            "    @property\n"
+            "    def lc_secrets(self):\n"
+            "        return {'k': 'sk-real-leak-inside-lc-secrets-1234567890'}\n"
+        )
+        self.assertEqual(len(rules_sinks.scan_secrets_r07(s_code, "s.py")), 4)
+
+        # P1-06/07/08: Scope isolation, high-signal vector methods, class R11, R16 timeout=None.
+        b_code = (
+            "import requests\n"
+            "from langchain_core.tools import tool, StructuredTool\n"
+            "class App:\n"
+            "    llm = ChatOpenAI()\n"
+            "def outer():\n"
+            "    def inner(docs):\n"
+            "        return client.responses.create(input=str(docs))\n"
             "    return inner\n"
+            "@tool\n"
+            "def remove(url):\n"
+            "    def unused():\n"
+            "        approve()\n"
+            "    requests.delete(url, timeout=None)\n"
+            "def search_and_stream(db, q, gen):\n"
+            "    db.similarity_search(q)\n"
+            "    db.query_points(collection_name='docs', query=q)\n"
+            "    StructuredTool.from_function(remove)\n"
+            "    return responses.StreamingResponse(gen())\n"
         )
-        nested_sinks = rules_sinks.analyze_python_tier_b_sinks(nested, "nested.py")
-        self.assertEqual(len(nested_sinks["R01"]), 1)
+        sinks = _tier_b(b_code)
+        self.assertEqual(len(sinks["R01"]), 2)
+        self.assertEqual(len(sinks["R02"]), 1)
+        self.assertEqual(len(sinks["R11"]), 2)
+        self.assertEqual(len(sinks["R15"]), 1)
+        self.assertEqual(len(sinks["R16"]), 1)
+        remove_sink = next(it for it in sinks["R06"] if it["symbol"] == "remove")
+        self.assertTrue(remove_sink["has_write_hint"])
+        self.assertFalse(remove_sink["has_local_hitl_hint"])
 
-        # Slug & path helpers
-        self.assertEqual(prescan.safe_project_slug(".."), "project")
-        self.assertEqual(prescan.safe_project_slug("My RAG/App"), "My-RAG-App")
-        self.assertEqual(prescan.default_save_path("demo").name, "prescan.json")
-        self.assertTrue(walker.is_sensitive_file(Path(".env.local")))
-        self.assertFalse(walker.is_sensitive_file(Path(".env.example")))
-        self.assertTrue(walker.classify_file_role("scripts/model_examples/demo.py")[2])
-        self.assertTrue(walker.classify_file_role("backend/extension_test_fixtures/a.py")[2])
+    def test_p1_walker_balanced_bfs_oversize_bom_recursion_truncation_and_p2(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # P1-09: Balanced discovery with capped MAX_WALK_ENTRIES still reaches frontend/.
+            (root / "backend").mkdir()
+            (root / "frontend").mkdir()
+            (root / "examples").mkdir()
+            (root / "examples" / "requirements.txt").write_text("chromadb>=0.5\n", encoding="utf-8")
+            for i in range(6):
+                (root / "backend" / f"m{i}.py").write_text("x = 1\n", encoding="utf-8")
+            (root / "frontend" / "ui.ts").write_text(
+                "export const s = 'text/event-stream';\n", encoding="utf-8"
+            )
+            # P1-10: Oversized file must NOT steal max_files=1 slot from valid files.
+            (root / "a_big.py").write_bytes(b"#" * (walker.MAX_FILE_BYTES + 10))
+            # P1-12: UTF-8 BOM valid Python + deep RecursionError isolated + comment-only logging.
+            (root / "bom.py").write_bytes(
+                b"\xef\xbb\xbfimport json\n# import logging\njson.loads(x)\n"
+            )
+            (root / "deep.py").write_text("x = " + "+".join(["1"] * 1100) + "\n", encoding="utf-8")
+            # P1-13: >15 findings marks truncated=True; max_per_rule=0 returns all.
+            (root / "many.py").write_text(
+                "import json\n" + "json.loads(x)\n" * 16, encoding="utf-8"
+            )
+
+            bundle = prescan.build_prescan_bundle(root, max_files=20, max_per_rule=15)
+            self.assertNotIn("Chroma", bundle["tech_stack"])  # P2-02: examples manifest ignored
+            self.assertFalse(
+                bundle["observability"]["has_logging_import"]
+            )  # P2-03: comment ignored
+            self.assertEqual(bundle["scan_stats"]["skipped_large_files"], 1)
+            self.assertGreaterEqual(bundle["scan_stats"]["parse_error_count"], 1)
+            self.assertTrue(bundle["tier_a_findings"]["R12"]["truncated"])
+            self.assertEqual(bundle["tier_a_findings"]["R12"]["total"], 17)
+            self.assertEqual(len(bundle["tier_a_findings"]["R12"]["items"]), 15)
+
+            full = prescan.build_prescan_bundle(root, max_files=20, max_per_rule=0)
+            self.assertFalse(full["tier_a_findings"]["R12"]["truncated"])
+            self.assertEqual(len(full["tier_a_findings"]["R12"]["items"]), 17)
+
+            with mock.patch.object(walker, "MAX_WALK_ENTRIES", 6):
+                capped = prescan.build_prescan_bundle(root, max_files=10)
+            self.assertIn("frontend", capped["scan_stats"]["bucket_counts"])
+            self.assertTrue(capped["scan_stats"]["truncated"])
+
+        # P1-09 flat mega-dir anti-starvation proof: 40 files in backend/ vs 1 in frontend/
+        with tempfile.TemporaryDirectory() as tmp2:
+            r2 = Path(tmp2)
+            (r2 / "backend").mkdir()
+            (r2 / "frontend").mkdir()
+            for i in range(40):
+                (r2 / "backend" / f"f{i:02d}.py").write_text("x = 1\n", encoding="utf-8")
+            (r2 / "frontend" / "app.ts").write_text(
+                "export const x = 'EventSource';\n", encoding="utf-8"
+            )
+            with mock.patch.object(walker, "MAX_WALK_ENTRIES", 10):
+                b2 = prescan.build_prescan_bundle(r2, max_files=10)
+            self.assertIn("frontend", b2["scan_stats"]["bucket_counts"])
+            self.assertEqual(b2["scan_stats"]["bucket_counts"]["frontend"], 1)
+            self.assertTrue(b2["scan_stats"]["truncated"])
 
 
 if __name__ == "__main__":

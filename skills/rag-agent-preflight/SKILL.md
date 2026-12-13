@@ -11,38 +11,39 @@ description: >-
 
 # RAG & Agent Production Preflight (`/preflight`)
 
-Run a strictly read-only, local-only production readiness audit before shipping a RAG or AI Agent
-application. Your code never leaves the machine and the target repository is never modified.
+Run a strictly read-only production readiness audit before shipping a RAG or AI Agent app.
+Stage 1 (`prescan.py`) runs 100% locally with zero network calls; Stage 2 semantic review runs
+inside your chosen host coding agent under that host's own model/privacy boundary.
 
 ## Hard Guardrails
 
 1. **Read-only & zero-secret-echo**: Never edit, create, or delete files inside the target
-   repository. Never read `.env*` (except `.env.example`/`.sample`/`.template`) or private keys,
-   and never echo raw credential literals.
+   repository. Sensitive files (`.env*` except templates, private keys, service-account JSONs by
+   name/extension) are skipped automatically, and all JSON output is globally redacted.
 2. **Mandatory Two-Stage verification**: Never emit a red-light finding directly from `prescan.py`
-   output without reading the surrounding code and cross-file callers to eliminate false positives.
-3. **Evidence-anchored verdicts only**: Every `Blocker` or `Warning` finding must cite an exact
-   `file:line` verified in this session. Never fabricate static dollar-cost savings.
+   without reading surrounding code and cross-file callers to eliminate false positives.
+3. **Evidence-anchored verdicts only**: Every `Blocker` or `Warning` must cite a verified
+   `file:line`. Never fabricate static dollar-cost savings.
 
 ## Workflow
 
 ### Stage 1: Deterministic Local Prescan
 
-Run the zero-dependency Python prescanner from `<SKILL_DIR>` (the directory containing this
-`SKILL.md`, not the target repo):
+Run the zero-dependency prescanner with `-B` (no `.pyc` writes) from `<SKILL_DIR>`:
 
 ```bash
-python <SKILL_DIR>/scripts/prescan.py <TARGET_REPO> --save --pretty
+python -B <SKILL_DIR>/scripts/prescan.py <TARGET_REPO> --save --pretty
 ```
 
-The script balances scan quota across top-level directories (round-robin), skips `tests/` and
-`examples/` by default, and writes a redacted JSON bundle to
-`~/.rag-agent-preflight/<project>/prescan.json`.
+The script balances discovery round-robin across top-level directories, skips `tests/` and
+`examples/` by default, isolates file parse errors in `scan_stats.parse_errors`, and writes a
+redacted JSON bundle to `~/.rag-agent-preflight/<project>/prescan.json`. If any rule sets
+`"truncated": true`, re-run with `--max-per-rule 0` when full enumeration is required.
 
 ### Stage 2: Cross-File Semantic Verification
 
 Load `references/production-rubric.md` and inspect every non-zero `tier_a_findings` item and
-relevant `tier_b_sinks` candidate:
+relevant `tier_b_sinks` candidate (also report any `scan_stats.parse_errors` as unverified):
 
 1. **Zone 1 (RAG Grounding & Cross-Tenant ACL — R01, R02, R03)**: Trace upstream callers,
    shared `FilterBuilder` helpers, and DB RLS policies before flagging missing tenant filters.
@@ -65,7 +66,6 @@ Output a concise Markdown preflight summary grouped by the 4 zones:
 
 - **Go-Live Verdict**: `BLOCK` (any verified P0), `CONDITIONAL` (P1 only), or `PASS`.
 - **Verified Findings Table**: `Rule | Severity | file:line | Production Impact | Minimal Fix`.
-- **Dismissed / N/A Checks**: Briefly confirm verified safeguards and excluded false positives.
+- **Dismissed / N/A & Unverified Checks**: Confirmed safeguards, excluded FPs, and any parse errors.
 - **Top 3 Pre-Launch Actions**: Prioritized minimal patches with short Before/After snippets.
-- Optionally append at most 2 matching reference links copied verbatim from
-  `references/playbooks-map.md`.
+- Optionally append at most 2 matching links copied verbatim from `references/playbooks-map.md`.

@@ -1,8 +1,8 @@
-"""Tier A secret scanner (R07) and Tier B candidate sink locators (stdlib only).
+"""Tier A secret scanner (R07), redaction scrubber, and Tier B sink locators (stdlib only).
 
-Tier B rules NEVER auto-convict: they emit exact `file:line` candidate locations
-plus local hints so the host coding agent can inspect cross-file callers,
-middleware, RLS policies, and gateway guards to eliminate false positives.
+R07 runs in linear O(N) time with anchored key boundaries and supports AnnAssign,
+multiple credentials per line, and safe ALL_CAPS env-var exemption. Tier B rules
+NEVER auto-convict; they emit exact `file:line` candidates with AST-verified hints.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import ast
 import re
 from typing import Any
 
-from rules_ast import VECTOR_OBJ_TOKENS, call_name
+from ast_helpers import VECTOR_OBJ_TOKENS, call_name, full_attr_chain, walk_local
 
 SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("api_key_literal", re.compile(r"""["'](sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,})["']""")),
@@ -26,74 +26,85 @@ SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         "db_uri_password",
         re.compile(
             r"""(?:postgres(?:ql)?|mysql|mongodb|redis)(?:\+[A-Za-z0-9_-]+)?://"""
-            r"""[^:\s"'<>]*:([^@\s"'<>{}$]{4,})@""",
+            r"""[^:\s"'<>]*:([^@\s"'<>{}]{4,})@""",
             re.IGNORECASE,
         ),
     ),
     (
         "hardcoded_secret_assign",
         re.compile(
-            r"""["']?[A-Za-z0-9_]*(?:api_key|secret_key|access_key|app_secret|db_password|"""
-            r"""jwt_secret|private_key|auth_token|password)["']?\s*[:=]\s*"""
-            r"""["']([\x21\x23\x25\x26\x28-\x7a\x7c\x7e]{10,})["']""",
+            r"""(?<![A-Za-z0-9_])["']?[A-Za-z0-9_]{0,40}(?:api_key|secret_key|access_key|"""
+            r"""app_secret|db_password|jwt_secret|private_key|auth_token|password)["']?"""
+            r"""(?:\s*:\s*[A-Za-z0-9_\[\]| .]{1,32})?\s*[:=]\s*"""
+            r"""["']([\x21\x23-\x7e]{10,})["']""",
             re.IGNORECASE,
         ),
     ),
 ]
+REDACT_TOKEN_RE = re.compile(
+    r"(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|LTAI[A-Za-z0-9]{12,}|"
+    r"AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{24,}|github_pat_[A-Za-z0-9_]{24,})"
+)
+REDACT_DB_PASS_RE = re.compile(
+    r"((?:postgres(?:ql)?|mysql|mongodb|redis)(?:\+[A-Za-z0-9_-]+)?://[^:\s\"'<>]*:)([^@\s\"'<>{}]{4,})(@)",
+    re.IGNORECASE,
+)
 
 ALL_CAPS_ENV_RE = re.compile(r"^[A-Z][A-Z0-9_]{2,}$")
-PLACEHOLDER_WORDS: tuple[str, ...] = tuple(
+ENV_INTERP_RE = re.compile(r"^\$\{?[A-Za-z_][A-Za-z0-9_]*\}?$")
+PLACEHOLDER_WORDS = (
     "your- your_ example placeholder changeme replace-me dummy xxxxxx 00000000 test-only".split()
 )
-VECTOR_QUERY_METHODS: frozenset[str] = frozenset(
-    "query search similarity_search similarity_search_with_score "
-    "asimilarity_search hybrid_search".split()
+HIGH_SIGNAL_VECTOR_METHODS = frozenset(
+    "similarity_search similarity_search_with_score asimilarity_search "
+    "hybrid_search query_points".split()
 )
-ACL_FILTER_KWARGS: frozenset[str] = frozenset(
+GENERIC_VECTOR_METHODS = frozenset({"query", "search"})
+ACL_FILTER_KWARGS = frozenset(
     "where filter expr query_filter metadata_filter namespace tenant".split()
 )
-RAG_CONTEXT_TOKENS: frozenset[str] = frozenset(
-    "documents chunks context retrieved snippets passages".split()
-)
+RAG_CONTEXT_TOKENS = frozenset("documents docs chunks context retrieved snippets passages".split())
 WRITE_SQL_RE = re.compile(
     r"\b(?:INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+TABLE|TRUNCATE\s+TABLE)\b",
     re.IGNORECASE,
 )
-HITL_GUARD_TOKENS: tuple[str, ...] = tuple(
-    "interrupt confirm approve approval human_in_the_loop idempotency".split()
+HITL_GUARD_TOKENS = "interrupt confirm approve approval human_in_the_loop idempotency".split()
+LLM_CALL_SUFFIXES = (
+    "completions.create",
+    "responses.create",
+    "messages.create",
+    "litellm.completion",
+    "litellm.acompletion",
 )
-LLM_CALL_SUFFIXES: tuple[str, ...] = tuple(
-    "completions.create responses.create messages.create "
-    "litellm.completion litellm.acompletion".split()
-)
-LLM_CTOR_NAMES: frozenset[str] = frozenset(
-    {"ChatOpenAI", "ChatAnthropic", "ChatGoogleGenerativeAI"}
-)
-MAX_TOKEN_KWARGS: frozenset[str] = frozenset(
-    {"max_tokens", "max_completion_tokens", "max_output_tokens"}
-)
-RAW_HTTP_CALLS: frozenset[str] = frozenset(
+LLM_CTOR_NAMES = frozenset({"ChatOpenAI", "ChatAnthropic", "ChatGoogleGenerativeAI"})
+MAX_TOKEN_KWARGS = frozenset({"max_tokens", "max_completion_tokens", "max_output_tokens"})
+RAW_HTTP_CALLS = frozenset(
     "requests.get requests.post requests.put requests.delete requests.patch requests.request "
     "httpx.get httpx.post httpx.put httpx.delete httpx.patch httpx.request "
     "httpx.Client httpx.AsyncClient".split()
 )
-SSE_GUARD_TOKENS: tuple[str, ...] = ("is_disconnected", "CancelledError", "GeneratorExit")
 
 
-def _lc_secrets_lines(text: str) -> set[int]:
-    lines: set[int] = set()
-    try:
-        tree = ast.parse(text)
-    except SyntaxError:
-        return lines
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name == "lc_secrets":
-            end = getattr(node, "end_lineno", node.lineno) or node.lineno
-            lines.update(range(node.lineno, end + 1))
-    return lines
+def redact_text(value: str) -> str:
+    """Scrub provider secret patterns and DB URI passwords from any output string."""
+    cleaned = REDACT_TOKEN_RE.sub("[REDACTED]", value)
+    return REDACT_DB_PASS_RE.sub(r"\1[REDACTED]\3", cleaned)
+
+
+def redact_obj(obj: Any) -> Any:
+    """Recursively redact secret-like tokens in all strings of a JSON-ready structure."""
+    if isinstance(obj, str):
+        return redact_text(obj)
+    if isinstance(obj, list):
+        return [redact_obj(v) for v in obj]
+    if isinstance(obj, dict):
+        return {redact_text(str(k)): redact_obj(v) for k, v in obj.items()}
+    return obj
 
 
 def _is_ignored_secret(kind: str, captured: str) -> bool:
+    if ENV_INTERP_RE.match(captured):
+        return True
     lowered = captured.lower()
     if kind == "hardcoded_secret_assign":
         if ALL_CAPS_ENV_RE.match(captured) and not captured.startswith(("AKIA", "LTAI")):
@@ -108,42 +119,32 @@ def _is_ignored_secret(kind: str, captured: str) -> bool:
     }
 
 
-def scan_secrets_r07(text: str, rel_path: str, is_python: bool) -> list[dict[str, Any]]:
-    """Detect hardcoded credentials (R07) while NEVER echoing raw secret text."""
-    excluded = _lc_secrets_lines(text) if is_python else set()
+def scan_secrets_r07(text: str, rel_path: str) -> list[dict[str, Any]]:
+    """Detect hardcoded credentials (R07) in O(N) time while NEVER echoing raw values."""
     hits: list[dict[str, Any]] = []
     for lineno, line in enumerate(text.splitlines(), start=1):
         stripped = line.strip()
-        if not stripped or stripped.startswith(("#", "//", "/*", "*")) or lineno in excluded:
+        if not stripped or stripped.startswith(("#", "//", "/*", "*")):
             continue
+        found_on_line = False
         for kind, pattern in SECRET_PATTERNS:
-            match = pattern.search(line)
-            if not match:
-                continue
-            captured = match.group(1) if match.lastindex else ""
-            if _is_ignored_secret(kind, captured):
-                continue
-            hits.append(
-                {
-                    "file": rel_path,
-                    "line": lineno,
-                    "kind": kind,
-                    "note": "Suspected hardcoded credential (redacted; raw value never echoed)",
-                }
-            )
-            break
+            for match in pattern.finditer(line):
+                captured = match.group(1) if match.lastindex else ""
+                if _is_ignored_secret(kind, captured):
+                    continue
+                hits.append(
+                    {
+                        "file": rel_path,
+                        "line": lineno,
+                        "kind": kind,
+                        "note": "Suspected hardcoded credential (redacted; raw value never echoed)",
+                    }
+                )
+                found_on_line = True
+                break
+            if found_on_line:
+                break
     return hits
-
-
-def _full_attr_chain(node: ast.AST) -> str:
-    parts: list[str] = []
-    cur = node
-    while isinstance(cur, ast.Attribute):
-        parts.append(cur.attr)
-        cur = cur.value
-    if isinstance(cur, ast.Name):
-        parts.append(cur.id)
-    return ".".join(reversed(parts))
 
 
 def _is_tool_decorator(dec: ast.AST) -> bool:
@@ -154,15 +155,28 @@ def _is_tool_decorator(dec: ast.AST) -> bool:
     return isinstance(dec, ast.Call) and _is_tool_decorator(dec.func)
 
 
+def _has_ast_disconnect_guard(fn: ast.AST) -> bool:
+    """Inspect AST (excluding docstrings/comments) for real SSE disconnect/cancel handling."""
+    for sub in ast.walk(fn):
+        if isinstance(sub, ast.Attribute) and sub.attr == "is_disconnected":
+            return True
+        if isinstance(sub, ast.ExceptHandler) and sub.type is not None:
+            ht = ast.unparse(sub.type)
+            if "CancelledError" in ht or "GeneratorExit" in ht:
+                return True
+    return False
+
+
 def _inspect_fn_sinks(
     fn: ast.FunctionDef | ast.AsyncFunctionDef, rel: str, sinks: dict[str, list[dict[str, Any]]]
 ) -> None:
-    names = {n.id.lower() for n in ast.walk(fn) if isinstance(n, ast.Name)}
+    local_nodes = list(walk_local(fn))
+    names = {n.id.lower() for n in local_nodes if isinstance(n, ast.Name)}
     strings = [
-        n.value for n in ast.walk(fn) if isinstance(n, ast.Constant) and isinstance(n.value, str)
+        n.value for n in local_nodes if isinstance(n, ast.Constant) and isinstance(n.value, str)
     ]
-    calls = [n for n in ast.walk(fn) if isinstance(n, ast.Call)]
-    chains = [_full_attr_chain(c.func) for c in calls]
+    calls = [n for n in local_nodes if isinstance(n, ast.Call)]
+    chains = [full_attr_chain(c.func) for c in calls]
 
     has_llm = any(
         ch.endswith(LLM_CALL_SUFFIXES) or call_name(c) in LLM_CTOR_NAMES
@@ -197,31 +211,37 @@ def _inspect_fn_sinks(
 
 
 def _inspect_call_sinks(
-    node: ast.Call, rel: str, fn_snippet: str, sinks: dict[str, list[dict[str, Any]]]
+    node: ast.Call, rel: str, has_disconnect_guard: bool, sinks: dict[str, list[dict[str, Any]]]
 ) -> None:
     cname = call_name(node)
-    chain = _full_attr_chain(node.func)
+    chain = full_attr_chain(node.func)
+    attr = node.func.attr if isinstance(node.func, ast.Attribute) else ""
 
-    if isinstance(node.func, ast.Attribute) and node.func.attr in VECTOR_QUERY_METHODS:
-        recv = _full_attr_chain(node.func.value).lower()
-        if any(tok in recv for tok in VECTOR_OBJ_TOKENS) or "retriever" in recv:
-            has_filter = any(kw.arg in ACL_FILTER_KWARGS for kw in node.keywords)
-            sinks["R01"].append(
-                {
-                    "file": rel,
-                    "line": node.lineno,
-                    "call": chain,
-                    "has_local_filter_kwarg": has_filter,
-                    "note": "Vector query site (trace upstream tenant/ACL filter or RLS)",
-                }
-            )
+    if attr in HIGH_SIGNAL_VECTOR_METHODS or (
+        attr in GENERIC_VECTOR_METHODS
+        and (
+            any(tok in full_attr_chain(node.func.value).lower() for tok in VECTOR_OBJ_TOKENS)
+            or "retriever" in full_attr_chain(node.func.value).lower()
+        )
+    ):
+        sinks["R01"].append(
+            {
+                "file": rel,
+                "line": node.lineno,
+                "call": chain or cname,
+                "has_local_filter_kwarg": any(kw.arg in ACL_FILTER_KWARGS for kw in node.keywords),
+                "note": "Vector query site (trace upstream tenant/ACL filter or RLS)",
+            }
+        )
 
-    if cname in {"StructuredTool", "FunctionTool"} or cname.endswith(".bind_tools"):
+    if cname in {"StructuredTool", "FunctionTool"} or chain.endswith(
+        (".bind_tools", "StructuredTool.from_function", "FunctionTool.from_defaults")
+    ):
         sinks["R06"].append(
             {
                 "file": rel,
                 "line": node.lineno,
-                "symbol": cname,
+                "symbol": chain or cname,
                 "has_write_hint": False,
                 "has_local_hitl_hint": False,
                 "note": "Tool binding/registration site (audit write governance)",
@@ -239,66 +259,56 @@ def _inspect_call_sinks(
             }
         )
 
-    _check_stream_and_http_sinks(node, cname, rel, fn_snippet, sinks)
-
-
-def _check_stream_and_http_sinks(
-    node: ast.Call, cname: str, rel: str, fn_snippet: str, sinks: dict[str, list[dict[str, Any]]]
-) -> None:
-    if cname in {"StreamingResponse", "EventSourceResponse"} or cname.endswith(
-        (".astream_events", ".astream")
-    ):
-        has_guard = any(t in fn_snippet for t in SSE_GUARD_TOKENS) or "finally:" in fn_snippet
+    if chain.endswith(("StreamingResponse", "EventSourceResponse", ".astream_events", ".astream")):
         sinks["R15"].append(
             {
                 "file": rel,
                 "line": node.lineno,
-                "call": cname,
-                "has_local_disconnect_guard": has_guard,
+                "call": chain or cname,
+                "has_local_disconnect_guard": has_disconnect_guard,
                 "note": "Streaming/SSE endpoint (verify upstream cancel & mid-stream revoke)",
             }
         )
 
-    if cname in RAW_HTTP_CALLS and not any(
-        kw.arg in {"timeout", "request_timeout", None} for kw in node.keywords
-    ):
-        sinks["R16"].append(
-            {"file": rel, "line": node.lineno, "call": cname, "note": f"{cname}() missing timeout"}
+    if cname in RAW_HTTP_CALLS:
+        tm_kw = next((kw for kw in node.keywords if kw.arg in {"timeout", "request_timeout"}), None)
+        has_star = any(kw.arg is None for kw in node.keywords)
+        is_explicit_none = (
+            tm_kw is not None
+            and isinstance(tm_kw.value, ast.Constant)
+            and tm_kw.value.value is None
         )
+        if (tm_kw is None and not has_star) or is_explicit_none:
+            sinks["R16"].append(
+                {
+                    "file": rel,
+                    "line": node.lineno,
+                    "call": cname,
+                    "note": f"{cname}() missing timeout",
+                }
+            )
 
 
-def analyze_python_tier_b_sinks(text: str, rel_path: str) -> dict[str, list[dict[str, Any]]]:
-    """Locate Tier B candidate sinks in a Python file for host-agent verification."""
-    sinks: dict[str, list[dict[str, Any]]] = {
-        k: [] for k in ("R01", "R02", "R06", "R11", "R15", "R16")
-    }
-    try:
-        tree = ast.parse(text)
-    except SyntaxError:
-        return sinks
-
-    lines = text.splitlines()
+def analyze_python_tier_b_sinks(tree: ast.Module, rel_path: str) -> dict[str, list[dict[str, Any]]]:
+    """Locate Tier B candidate sinks in a pre-parsed Python AST."""
+    sinks: dict[str, list[dict[str, Any]]] = {k: [] for k in "R01 R02 R06 R11 R15 R16".split()}
     funcs = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
-    # Visit innermost (shortest-span) functions first so nested calls are inspected once.
     funcs.sort(key=lambda fn: (getattr(fn, "end_lineno", fn.lineno) or fn.lineno) - fn.lineno)
+
     seen_calls: set[int] = set()
     for fn in funcs:
         _inspect_fn_sinks(fn, rel_path, sinks)
-        start = max(0, fn.lineno - 1)
-        end = min(len(lines), getattr(fn, "end_lineno", fn.lineno) or fn.lineno)
-        snippet = "\n".join(lines[start:end])
-        for sub in ast.walk(fn):
+        has_guard = _has_ast_disconnect_guard(fn)
+        for sub in walk_local(fn):
             if isinstance(sub, ast.Call) and id(sub) not in seen_calls:
                 seen_calls.add(id(sub))
-                _inspect_call_sinks(sub, rel_path, snippet, sinks)
+                _inspect_call_sinks(sub, rel_path, has_guard, sinks)
 
-    for stmt in tree.body:
-        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            continue
-        for sub in ast.walk(stmt):
-            if isinstance(sub, ast.Call) and id(sub) not in seen_calls:
-                seen_calls.add(id(sub))
-                _inspect_call_sinks(sub, rel_path, "", sinks)
+    # Catch module-level and class-body executable calls not inside any function.
+    for sub in ast.walk(tree):
+        if isinstance(sub, ast.Call) and id(sub) not in seen_calls:
+            seen_calls.add(id(sub))
+            _inspect_call_sinks(sub, rel_path, False, sinks)
     return sinks
 
 

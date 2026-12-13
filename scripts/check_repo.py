@@ -26,8 +26,16 @@ SCRIPTS_DIR = ROOT / "skills" / "rag-agent-preflight" / "scripts"
 SKILL_MD = ROOT / "skills" / "rag-agent-preflight" / "SKILL.md"
 
 MAX_MODULE_LOC = 400
-MAX_TOTAL_CORE_LOC = 1200
+# Expanded from initial 1,200 estimate to 1,550 after Tier-3 Codex P0/P1 security & AST hardening.
+MAX_TOTAL_CORE_LOC = 1550
 MAX_SKILL_MD_LINES = 80
+REQUIRED_DOCS = (
+    "README.md",
+    "README.zh-CN.md",
+    "skills/rag-agent-preflight/SKILL.md",
+    "skills/rag-agent-preflight/references/production-rubric.md",
+    "skills/rag-agent-preflight/references/playbooks-map.md",
+)
 
 FORBIDDEN_PHRASES = (
     "购买源码",
@@ -120,9 +128,10 @@ def _check_single_markdown(md: Path, errors: list[str]) -> None:
 
 
 def _check_markdown_docs(errors: list[str]) -> None:
-    if not SKILL_MD.exists():
-        errors.append("Missing skills/rag-agent-preflight/SKILL.md")
-    else:
+    for req in REQUIRED_DOCS:
+        if not (ROOT / req).exists():
+            errors.append(f"Missing required documentation file: {req}")
+    if SKILL_MD.exists():
         skill_lines = SKILL_MD.read_text(encoding="utf-8").splitlines()
         if len(skill_lines) > MAX_SKILL_MD_LINES:
             errors.append(f"SKILL.md exceeds {MAX_SKILL_MD_LINES} lines ({len(skill_lines)})")

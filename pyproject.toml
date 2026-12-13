@@ -23,7 +23,7 @@ extend-exclude = ["fixtures"]
 select = ["E", "F", "I", "UP", "B", "C901"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["walker", "rules_ast", "rules_sinks", "prescan"]
+known-first-party = ["ast_helpers", "walker", "rules_ast", "rules_sinks", "prescan"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 12

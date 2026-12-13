@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 **Production Go-Live Preflight Skill for RAG Pipelines & AI Agents** (command: `/preflight`).
 
-> **Local-only trust guarantee**: Python standard library only. Zero external dependencies. Zero API keys. Zero network calls. Zero website uploads. Your production code never leaves your machine and your repository is never modified.
+> **Local prescan trust boundary**: Stage 1 (`prescan.py`) uses Python standard library only — zero external dependencies, zero API keys, zero network calls, zero website uploads, and strict read-only handling (skips `.env*`, private keys, and service-account JSONs by filename/extension and redacts secret tokens across all JSON output). Stage 2 semantic review executes inside your own host coding agent (Claude Code, Codex, Cursor, or a local model) under that host's privacy policy.
 
 ## Why Not a Bare Linter or Generic Review Prompt?
 
@@ -32,24 +32,24 @@ Install via [Agent Skills CLI](https://skills.sh) (Claude Code, Codex, Cursor, A
 npx skills add xqnode/rag-agent-preflight -g
 ```
 
-Or run the Stage-1 prescanner directly with Python 3.10+ (zero packages to install):
+Or run the Stage-1 prescanner directly with Python 3.10+ (`-B` avoids `.pyc` writes; zero packages to install):
 
 ```bash
-python skills/rag-agent-preflight/scripts/prescan.py /path/to/your-rag-or-agent-repo --pretty
+python -B skills/rag-agent-preflight/scripts/prescan.py /path/to/your-rag-or-agent-repo --pretty
 ```
 
 Dry-run on the built-in fixtures to see 100% recall on planted bugs and 0% Tier A false positives on safe production patterns:
 
 ```bash
-python skills/rag-agent-preflight/scripts/prescan.py fixtures/vulnerable-rag-agent --pretty
-python skills/rag-agent-preflight/scripts/prescan.py fixtures/safe-anti-fp-patterns --pretty
+python -B skills/rag-agent-preflight/scripts/prescan.py fixtures/vulnerable-rag-agent --pretty
+python -B skills/rag-agent-preflight/scripts/prescan.py fixtures/safe-anti-fp-patterns --pretty
 ```
 
 ## Scope & Intentional Non-Goals
 
 - **Python AST only**: JavaScript/TypeScript files get lightweight candidate path hints (`text/event-stream`, Vercel AI SDK calls) rather than a fragile multi-language AST parser.
 - **No fabricated dollar bills**: Static scans cannot measure live latency or real token spend; `rag-agent-preflight` reports concrete architectural risks anchored to `file:line`.
-- **No hosted upload scanner**: Audit stays 100% local on your machine.
+- **No hosted upload scanner**: Stage 1 scanning runs 100% locally with zero network calls; Stage 2 stays inside whichever coding agent/model you choose.
 
 ## License
 

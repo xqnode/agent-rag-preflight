@@ -4,7 +4,7 @@
 
 **面向生产级 RAG 与 AI Agent 仓库的上线准入体检 Skill**（触发命令：`/preflight`）。
 
-> **纯本地零上传承诺**：仅依赖 Python 标准库、零第三方包、零 API Key、零网络请求、无网页源码上传。你的业务代码不会离开本机，目标仓库保持绝对只读。
+> **本地预扫隐私边界**：Stage 1 预扫脚本（`prescan.py`）仅依赖 Python 标准库、零第三方包、零 API Key、零网络请求、无网页源码上传，自动按文件名/后缀跳过 `.env*`、私钥与服务账号 JSON，并对输出 JSON 做全局密钥脱敏。Stage 2 语义复核在你本机选用的宿主 Coding Agent（Claude Code / Codex / Cursor / 本地模型）内完成，遵循你所选宿主自身的数据隐私边界。
 
 ## 为什么不用裸 Linter 或直接让模型盲审？
 
@@ -32,17 +32,17 @@
 npx skills add xqnode/rag-agent-preflight -g
 ```
 
-也可直接用本机 Python 3.10+ 运行 Stage 1 预扫（无需安装任何依赖）：
+也可直接用本机 Python 3.10+ 运行 Stage 1 预扫（加 `-B` 禁写 `.pyc`，无需安装任何依赖）：
 
 ```bash
-python skills/rag-agent-preflight/scripts/prescan.py /path/to/your-rag-or-agent-repo --pretty
+python -B skills/rag-agent-preflight/scripts/prescan.py /path/to/your-rag-or-agent-repo --pretty
 ```
 
 使用内置正反例夹具一键验真（正例 100% 召回、反例 0% Tier A 误报）：
 
 ```bash
-python skills/rag-agent-preflight/scripts/prescan.py fixtures/vulnerable-rag-agent --pretty
-python skills/rag-agent-preflight/scripts/prescan.py fixtures/safe-anti-fp-patterns --pretty
+python -B skills/rag-agent-preflight/scripts/prescan.py fixtures/vulnerable-rag-agent --pretty
+python -B skills/rag-agent-preflight/scripts/prescan.py fixtures/safe-anti-fp-patterns --pretty
 ```
 
 ## 开源边界与许可协议
