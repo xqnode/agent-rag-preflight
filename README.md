@@ -4,16 +4,22 @@ English | [简体中文](README.zh-CN.md)
 
 **Production Go-Live Preflight Skill for RAG Pipelines & AI Agents** (command: `/preflight`).
 
-> **Local prescan trust boundary**: Stage 1 (`prescan.py`) uses Python standard library only — zero external dependencies, zero API keys, zero network calls, zero website uploads, and strict read-only handling (skips `.env*`, private keys, and service-account JSONs by filename/extension and redacts secret tokens across all JSON output). Stage 2 semantic review executes inside your own host coding agent (Claude Code, Codex, Cursor, or a local model) under that host's privacy policy.
+> **Local prescan trust boundary**: Stage 1 (`prescan.py`) and Stage 3 (`render_report.py`) use Python standard library only — zero external dependencies, zero API keys, zero network calls, zero website uploads, and strict read-only handling (skips `.env*`, private keys, and service-account JSONs by filename/extension and redacts secret tokens across all JSON/HTML output). Stage 2 semantic review executes inside your own host coding agent (Claude Code, Codex, Cursor, or a local model) under that host's privacy policy.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/preflight-report-dark.png">
+  <img alt="rag-agent-preflight offline HTML Go-Live Preflight Report preview" src="assets/preflight-report-light.png">
+</picture>
 
 ## Why Not a Bare Linter or Generic Review Prompt?
 
 Static LLM linters drown real repositories in false positives (flagging LangChain `lc_secrets` env-var names as leaked keys, parameterized SQL `IN ({placeholders})` as SQL injection, or CPU tokenizers as infinite agent loops). Generic chat review prompts drift across runs and miss files in large repos.
 
-`rag-agent-preflight` uses a **Two-Stage architecture**:
+`rag-agent-preflight` uses a **Two-Stage verification + Stage-3 offline report architecture**:
 
 1. **Stage 1 — Deterministic Local Prescan (`prescan.py`)**: Balances scan budget round-robin across top-level directories (so `backend/` never starves `frontend/`), skips `tests/` and `examples/` by default, flags 10 high-confidence Python AST/config rules (**Tier A**), and locates 6 cross-file candidate sinks (**Tier B**) with exact `file:line` anchors and automatic secret redaction.
 2. **Stage 2 — Mandatory Host-Agent Semantic Verification (`SKILL.md`)**: Your coding agent (Claude Code, Codex CLI, Cursor, Antigravity) reads upstream callers, RLS policies, middleware, and sandboxes to eliminate false positives before emitting a go-live verdict.
+3. **Stage 3 — Offline Single-File HTML Preflight Report (`render_report.py`)**: Atomically writes a self-contained light/dark interactive report to `~/.rag-agent-preflight/<project>/report.html` (never inside the target repo) with 4-zone readiness telemetry, interactive filtering, redacted `file:line` source snippets, Before/After diffs, Dismissed/Unverified audit trails, and one-click Markdown verdict copy.
 
 ## What It Audits (4 Production Failure Zones · 16 Rules)
 
@@ -43,6 +49,12 @@ Dry-run on the built-in fixtures to see 100% recall on planted bugs and 0% Tier 
 ```bash
 python -B skills/rag-agent-preflight/scripts/prescan.py fixtures/vulnerable-rag-agent --pretty
 python -B skills/rag-agent-preflight/scripts/prescan.py fixtures/safe-anti-fp-patterns --pretty
+```
+
+Render a Stage-2 verified `report_input.json` into a standalone offline HTML report (with optional read-only `--project` snippet extraction and `--open`):
+
+```bash
+python -B skills/rag-agent-preflight/scripts/render_report.py ~/.rag-agent-preflight/<project>/report_input.json --project /path/to/repo --open
 ```
 
 ## Scope & Intentional Non-Goals

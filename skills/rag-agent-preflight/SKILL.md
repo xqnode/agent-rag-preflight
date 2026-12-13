@@ -61,12 +61,18 @@ relevant `tier_b_sinks` candidate (also report any `scan_stats.parse_errors` as 
 Explicitly record every dismissed false positive under **Dismissed / Verified Safe** with a
 one-line reason (e.g., parameterized SQL, RLS policy, single-tenant CLI scope).
 
-### Stage 3: Go-Live Preflight Report
+### Stage 3: Offline HTML & Markdown Go-Live Report
 
-Output a concise Markdown preflight summary grouped by the 4 zones:
+Write verified results to `~/.rag-agent-preflight/<project>/report_input.json` (`project_name`,
+`verdict`: `BLOCK|CONDITIONAL|PASS`, `verdict_summary`, `scan_stats`, `zones` keyed by
+`zone_1_rag`..`zone_4_resilience` with `status`: `BLOCK|WARN|PASS|N/A` and `score`/`summary`,
+`findings` with `rule_id`/`severity` (`P0|P1|Info`)/`title`/`file`/`line`/`impact`/`fix_summary`/
+`before_code`/`after_code`, `top_actions`, `dismissed`, `unverified`, and ≤2 verbatim `playbooks`
+URLs from `references/playbooks-map.md`), then render offline HTML:
 
-- **Go-Live Verdict**: `BLOCK` (any verified P0), `CONDITIONAL` (P1 only), or `PASS`.
-- **Verified Findings Table**: `Rule | Severity | file:line | Production Impact | Minimal Fix`.
-- **Dismissed / N/A & Unverified Checks**: Confirmed safeguards, excluded FPs, and any parse errors.
-- **Top 3 Pre-Launch Actions**: Prioritized minimal patches with short Before/After snippets.
-- Optionally append at most 2 matching links copied verbatim from `references/playbooks-map.md`.
+```bash
+python -B <SKILL_DIR>/scripts/render_report.py ~/.rag-agent-preflight/<project>/report_input.json --project <TARGET_REPO> --open
+```
+
+Return a concise Markdown summary in chat: **Go-Live Verdict**, verified `file:line` findings,
+**Dismissed & Unverified** items, **Top 3 Pre-Launch Actions**, and the saved `report.html` path.
