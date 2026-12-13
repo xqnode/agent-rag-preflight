@@ -25,6 +25,4 @@ jobs:
       - name: Repository quality gate
         run: uv run --python ${{ matrix.python-version }} python scripts/check_repo.py
       - name: Pytest with coverage gate (>=80%)
-        run: |
-          uv run --python ${{ matrix.python-version }} --with pytest --with pytest-cov \
-            pytest --cov=skills/rag-agent-preflight/scripts --cov-report=term-missing --cov-fail-under=80
+        run: uv run --python ${{ matrix.python-version }} --with pytest --with pytest-cov pytest --cov=skills/rag-agent-preflight/scripts --cov-report=term-missing --cov-fail-under=80
