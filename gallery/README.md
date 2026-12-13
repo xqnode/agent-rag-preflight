@@ -14,7 +14,7 @@ Every report in this gallery was generated using the full `rag-agent-preflight` 
 
 ## Key Takeaways Across All 3 Repositories
 
-1. **Why Stage-2 semantic verification matters**: Across 3,021 scanned production files, 25 static candidates were explicitly verified safe and dismissed (hardcoded SQL migrations, double-quoted identifiers, bound `?`/`$1` parameters, built-in empty-retrieval refusal gates, `LocalSandboxProvider` host-bash disabled guards, regex `.search()` false hits, and properly cancelled SSE consumers).
+1. **Why Stage-2 semantic verification matters**: Across 3,021 scanned production files, 25 documented dismissal / verified-safe entries explicitly cleared static candidates and default guards (hardcoded SQL migrations, double-quoted identifiers, bound `?`/`$1` parameters, built-in empty-retrieval refusal gates, `LocalSandboxProvider` host-bash disabled guards, regex `.search()` false hits, and creator-scoped SSE disconnect cancellation).
 2. **Most common enterprise go-live gaps**: Multi-tenant identity/ACL enforcement (R01), opt-in HITL tool approval and stdio MCP allowlists (R06), replacing single-node SQLite/JSON/local backends with shared PostgreSQL/Redis (R13/R14), and enforcing cluster-wide per-tenant LLM spend circuit breakers at an AI gateway (R11).
 
 ## Upstream Bug Fixes Submitted During Auditing

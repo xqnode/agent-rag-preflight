@@ -46,8 +46,9 @@ _OPT_TYPE = (
     r"(?:[ \t]*:[ \t]*[A-Za-z_][A-Za-z0-9_\[\]|.]{0,31}"
     r"(?:[ \t]*\|[ \t]*[A-Za-z_][A-Za-z0-9_\[\]|.]{0,31})?)?"
 )
+_HWS_NL = r"[ \t]*(?:\r?\n[ \t]*)?"
 TRIPLE_ASSIGN_RE = re.compile(
-    rf"""((?<![A-Za-z0-9_])["']?{_SECRET_KEY_STEM}["']?{_OPT_TYPE}[ \t]*[:=][ \t]*"""
+    rf"""((?<![A-Za-z0-9_])["']?{_SECRET_KEY_STEM}["']?{_OPT_TYPE}[ \t]*[:=]{_HWS_NL}"""
     r'''("""|\'\'\'))([\s\S]*?)(\2|$)''',
     re.IGNORECASE,
 )
@@ -58,13 +59,17 @@ _TRIPLE_OPEN_RE = re.compile(
 )
 ENV_DEFAULT_RE = re.compile(
     rf"""((?:(?<![A-Za-z0-9_]){_SECRET_KEY_STEM}{_OPT_TYPE}[ \t]*=[ \t]*)?"""
-    r"""(?:os\.getenv|os\.environ\.get)\([ \t]*["'][^"'\r\n]{1,64}["'][ \t]*,[ \t]*"""
-    r"""(?:default[ \t]*=[ \t]*)?)(["'])((?:\\.|(?!\2)[^\r\n])+)\2""",
+    rf"""(?:os\.getenv|os\.environ\.get)\({_HWS_NL}["'][^"'\r\n]{{1,64}}["'][ \t]*,{_HWS_NL}"""
+    r"""(?:default[ \t]*=[ \t]*)?)(["'])((?:\\.|(?!\2)[^\\\r\n])+)\2""",
+    re.IGNORECASE,
+)
+ENV_FALLBACK_RE = re.compile(
+    rf"(\$\{{{_SECRET_KEY_STEM}:-)([^}}\r\n]+)(\}})",
     re.IGNORECASE,
 )
 QUOTED_ASSIGN_RE = re.compile(
-    rf"""((?<![A-Za-z0-9_])["']?{_SECRET_KEY_STEM}["']?{_OPT_TYPE}[ \t]*[:=][ \t]*)"""
-    r"""(["'])((?:\\.|(?!\2)[^\r\n]){4,})\2""",
+    rf"""((?<![A-Za-z0-9_])["']?{_SECRET_KEY_STEM}["']?{_OPT_TYPE}[ \t]*[:=]{_HWS_NL})"""
+    r"""(["'])((?:\\.|(?!\2)[^\\\r\n]){4,})\2""",
     re.IGNORECASE,
 )
 UNQUOTED_ASSIGN_RE = re.compile(
@@ -73,12 +78,20 @@ UNQUOTED_ASSIGN_RE = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 YAML_BLOCK_SECRET_RE = re.compile(
-    rf"""(?im)^([ \t]*{_SECRET_KEY_STEM}[ \t]*:[ \t]*[|>][+-]?[ \t]*\r?\n)"""
-    r"""((?:[ \t]+[^\r\n]+(?:\r?\n|$))+)"""
+    rf"""(?im)^([ \t]*{_SECRET_KEY_STEM}[ \t]*:[ \t]*[|>][+-]?[ \t]*(?:#[^\r\n]*)?\r?\n)"""
+    r"""((?:(?:[ \t]*\r?\n)*[ \t]+[^\s\r\n][^\r\n]*(?:\r?\n|$))+)"""
 )
 _YAML_BLOCK_HDR_RE = re.compile(
-    rf"""^[ \t]*{_SECRET_KEY_STEM}[ \t]*:[ \t]*[|>][+-]?[ \t]*$""", re.IGNORECASE
+    rf"""^[ \t]*{_SECRET_KEY_STEM}[ \t]*:[ \t]*[|>][+-]?[ \t]*(?:#[^\r\n]*)?$""", re.IGNORECASE
 )
+_PENDING_ASSIGN_RE = re.compile(
+    rf"""^[ \t]*(?:\{{[ \t]*)?["']?{_SECRET_KEY_STEM}["']?{_OPT_TYPE}[ \t]*[:=][ \t]*$""",
+    re.IGNORECASE,
+)
+_LEADING_QUOTED_RE = re.compile(
+    r"""^([ \t]*(?:default[ \t]*=[ \t]*)?)(["'])((?:\\.|(?!\2)[^\\\r\n])+)\2"""
+)
+_ENV_OPEN_RE = re.compile(r"""\b(?:os\.getenv|os\.environ\.get)\([ \t]*$""", re.IGNORECASE)
 REQUIREPASS_RE = re.compile(
     r"""\b(requirepass[ \t]+)(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s#]+))""", re.IGNORECASE
 )
@@ -89,6 +102,17 @@ _SAFE_UNQUOTED_RHS = frozenset(
     {"none", "null", "true", "false", "os.environ", "os.getenv", "os.environ.get", "field"}
 )
 _PROC_ENV_RE = re.compile(r"^process\.env\.[A-Z][A-Z0-9_]{1,63}$")
+
+
+def new_stream_state() -> dict[str, Any]:
+    """Create a fresh multiline redaction state dictionary for streamed or array lines."""
+    return {
+        "in_pem": False,
+        "yaml_indent": None,
+        "triple_q": "",
+        "pending_assign": False,
+        "env_stage": 0,
+    }
 
 
 def _load_allowed_playbooks() -> dict[str, str]:
@@ -171,6 +195,13 @@ def scrub_secret_text(value: str) -> str:
             return m.group(0)
         return f"{m.group(1)}{m.group(2)}[REDACTED]{m.group(2)}"
 
+    def _sub_fallback(m: re.Match[str]) -> str:
+        return (
+            m.group(0)
+            if _is_safe_placeholder(m.group(2))
+            else f"{m.group(1)}[REDACTED]{m.group(3)}"
+        )
+
     def _sub_req(m: re.Match[str]) -> str:
         val = m.group(2) or m.group(3) or m.group(4) or ""
         return m.group(0) if _is_safe_placeholder(val) else f"{m.group(1)}[REDACTED]"
@@ -188,6 +219,7 @@ def scrub_secret_text(value: str) -> str:
         )
 
     cleaned = ENV_DEFAULT_RE.sub(_sub_env, cleaned)
+    cleaned = ENV_FALLBACK_RE.sub(_sub_fallback, cleaned)
     cleaned = REQUIREPASS_RE.sub(_sub_req, cleaned)
     cleaned = QUOTED_ASSIGN_RE.sub(_sub_quoted, cleaned)
     return UNQUOTED_ASSIGN_RE.sub(_sub_unquoted, cleaned)
@@ -208,10 +240,50 @@ def _scrub_line_pem(line: str, in_pem: bool) -> tuple[str, bool]:
     return PEM_BLOCK_RE.sub("[REDACTED PRIVATE KEY]", line), not closed
 
 
-def _scrub_stream_line(line: str, state: dict[str, Any]) -> str:
-    """Advance multiline PEM, triple-quote, and YAML block-scalar state across a single line."""
+def _scrub_pending_rhs(line: str) -> str:
+    m = _LEADING_QUOTED_RE.match(line)
+    if m and not _is_safe_placeholder(m.group(3)):
+        return f"{m.group(1)}{m.group(2)}[REDACTED]{m.group(2)}{line[m.end() :]}"
+    return line
+
+
+def _advance_env_call_state(line: str, state: dict[str, Any], is_long: bool) -> str | None:
+    stage = state["env_stage"]
+    if not stage:
+        return None
+    if ")" in line:
+        state["env_stage"] = 0
+    if stage == 1 and not is_long:
+        if "," in line and _SECRET_STEM_RE.search(line):
+            state["env_stage"] = 2 if ")" not in line else 0
+        return line
+    if stage == 2:
+        state["env_stage"] = 0 if ")" in line else 2
+        return "# [REDACTED]" if is_long else _scrub_pending_rhs(line)
+    return line
+
+
+def _open_multiline_block(line: str, state: dict[str, Any], is_long: bool) -> str:
+    if _YAML_BLOCK_HDR_RE.match(line):
+        state["yaml_indent"] = len(line) - len(line.lstrip(" \t"))
+        return line
+    if '"""' in line or "'''" in line:
+        open_m = _TRIPLE_OPEN_RE.search(line)
+        if open_m and open_m.group(1) not in line[open_m.end() :]:
+            state["triple_q"] = open_m.group(1)
+            return "# [REDACTED]" if is_long else scrub_secret_text(line)
+    if not is_long and _ENV_OPEN_RE.search(line) and _SECRET_STEM_RE.search(line):
+        state["env_stage"] = 1
+    elif not is_long and _PENDING_ASSIGN_RE.match(line):
+        state["pending_assign"] = True
+    return line
+
+
+def _scrub_stream_line(line: str, state: dict[str, Any], *, is_long: bool = False) -> str:
+    """Advance multiline PEM, triple-quote, YAML block, env-call, and assign state across 1 line."""
     if state["in_pem"] or _PEM_BEGIN_RE.search(line):
         pem_line, state["in_pem"] = _scrub_line_pem(line, state["in_pem"])
+        state["pending_assign"], state["env_stage"] = False, 0
         return pem_line
     if state["triple_q"]:
         if state["triple_q"] in line:
@@ -224,24 +296,23 @@ def _scrub_stream_line(line: str, state: dict[str, Any]) -> str:
         if len(line) - len(stripped) > state["yaml_indent"]:
             return "# [REDACTED]"
         state["yaml_indent"] = None
-    if _YAML_BLOCK_HDR_RE.match(line):
-        state["yaml_indent"] = len(line) - len(line.lstrip(" \t"))
-        return line
-    open_m = _TRIPLE_OPEN_RE.search(line)
-    if open_m and open_m.group(1) not in line[open_m.end() :]:
-        state["triple_q"] = open_m.group(1)
-        return scrub_secret_text(line)
-    return line
+    if (env_res := _advance_env_call_state(line, state, is_long)) is not None:
+        return env_res
+    if state["pending_assign"] and line.strip():
+        state["pending_assign"] = False
+        if not is_long and not _PENDING_ASSIGN_RE.match(line):
+            return _scrub_pending_rhs(line)
+    return _open_multiline_block(line, state, is_long)
 
 
 def _scrub_list_with_state(items: list[Any]) -> list[Any]:
-    state: dict[str, Any] = {"in_pem": False, "yaml_indent": None, "triple_q": ""}
+    state = new_stream_state()
     out: list[Any] = []
     for item in items:
         if isinstance(item, str):
             out.append(scrub_secret_text(_scrub_stream_line(item, state)))
         else:
-            state = {"in_pem": False, "yaml_indent": None, "triple_q": ""}
+            state = new_stream_state()
             out.append(scrub_report_secrets(item))
     return out
 

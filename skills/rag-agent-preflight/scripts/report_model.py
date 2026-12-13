@@ -43,9 +43,7 @@ def _normalize_severity(raw: Any) -> str:
     tok = str(raw or "").strip().upper()
     if tok.startswith("P0") or tok in {"BLOCKER", "CRITICAL", "HIGH", "FATAL", "SEVERE"}:
         return "P0"
-    if tok in {"INFO", "LOW", "NOTE", "N/A", "NA"}:
-        return "Info"
-    return "P1"
+    return "Info" if tok in {"INFO", "LOW", "NOTE", "N/A", "NA"} else "P1"
 
 
 def _resolve_zone_key(raw_zone: Any) -> str | None:
@@ -56,8 +54,6 @@ def _resolve_zone_key(raw_zone: Any) -> str | None:
 def _normalize_findings(
     raw_findings: Any, project_root: Path | None, schema_warnings: list[dict[str, str]]
 ) -> list[dict[str, Any]]:
-    if raw_findings is not None and not isinstance(raw_findings, list):
-        raise ValueError("findings must be a JSON array")
     normalized: list[dict[str, Any]] = []
     for raw in raw_findings or []:
         if not isinstance(raw, dict):
@@ -107,9 +103,11 @@ def _normalize_findings(
 
 def _zone_status_rank(entry: dict[str, Any]) -> int:
     tok = str(entry.get("status") or "").strip().upper()
-    if tok in {"BLOCK", "FAIL"}:
-        return 3
-    return 0 if tok in {"N/A", "NA"} else (1 if tok == "PASS" else 2)
+    return (
+        3
+        if tok in {"BLOCK", "FAIL"}
+        else (0 if tok in {"N/A", "NA"} else (1 if tok == "PASS" else 2))
+    )
 
 
 def _worse_verdict(cur: str, cand: str) -> str:
@@ -126,12 +124,18 @@ def _index_raw_zones(
     elif isinstance(raw_zones, dict):
         entries = list(raw_zones.items())
     elif isinstance(raw_zones, list):
-        entries = [(e.get("id") or e.get("code"), e) for e in raw_zones if isinstance(e, dict)]
+        entries = [
+            (e.get("id") or e.get("code"), e) if isinstance(e, dict) else (i, e)
+            for i, e in enumerate(raw_zones)
+        ]
     else:
         entries, extra = [], "CONDITIONAL"
         _warn(warnings, "zones", "Malformed zones field; expected JSON object or array.")
     for raw_key, entry in entries:
         if not isinstance(entry, dict):
+            st = str(entry or "").strip().upper()
+            extra = _worse_verdict(extra, "BLOCK" if st in {"BLOCK", "FAIL"} else "CONDITIONAL")
+            _warn(warnings, f"zones:{raw_key}", "Malformed zone entry; expected JSON object.")
             continue
         zid = _resolve_zone_key(raw_key)
         if zid is None:
@@ -141,9 +145,7 @@ def _index_raw_zones(
             continue
         if zid in indexed:
             _warn(warnings, f"zones:{raw_key}", f"Duplicate alias {raw_key!r}; kept stricter.")
-            if _zone_status_rank(entry) > _zone_status_rank(indexed[zid]):
-                indexed[zid] = entry
-        else:
+        if zid not in indexed or _zone_status_rank(entry) > _zone_status_rank(indexed[zid]):
             indexed[zid] = entry
     return indexed, extra
 
@@ -154,9 +156,7 @@ def _resolve_zone_status(raw_status: Any, p0: int, p1: int, has_src: bool) -> st
         return "BLOCK"
     if tok in {"WARN", "WARNING", "CONDITIONAL"} or p1 > 0:
         return "WARN"
-    if tok in {"N/A", "NA"}:
-        return "N/A"
-    return "PASS" if (tok == "PASS" and has_src) else "WARN"
+    return "N/A" if tok in {"N/A", "NA"} else ("PASS" if (tok == "PASS" and has_src) else "WARN")
 
 
 def _compute_zone_score(raw_score: Any, status: str, p0: int, p1: int, info: int) -> int | None:
@@ -188,9 +188,7 @@ def _normalize_zones(
     zones: list[dict[str, Any]] = []
     for zid, code, name, short_name in ZONE_DEFS:
         zf = [f for f in findings if f["zone"] == zid]
-        p0 = sum(1 for f in zf if f["severity"] == "P0")
-        p1 = sum(1 for f in zf if f["severity"] == "P1")
-        info = sum(1 for f in zf if f["severity"] == "Info")
+        p0, p1, info = (sum(f["severity"] == s for f in zf) for s in ("P0", "P1", "Info"))
         src = indexed.get(zid, {})
         status = _resolve_zone_status(src.get("status"), p0, p1, bool(src))
         score = (
@@ -218,19 +216,17 @@ def _normalize_zones(
 
 def _normalize_actions(raw_actions: Any, findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     by_loc = {(f["rule_id"], f["location"]): f["id"] for f in findings}
-    rule_ids: dict[str, list[str]] = {}
+    by_rule: dict[str, list[str]] = {}
     for f in findings:
-        rule_ids.setdefault(f["rule_id"], []).append(f["id"])
-
+        by_rule.setdefault(f["rule_id"], []).append(f["id"])
     actions: list[dict[str, Any]] = []
     for idx, raw in enumerate(raw_actions[:3] if isinstance(raw_actions, list) else [], start=1):
         if not isinstance(raw, dict):
             continue
         rule = str(raw.get("rule_id") or "").strip().upper()
         loc = str(raw.get("location") or "").strip().replace("\\", "/")
-        fid = by_loc.get((rule, loc), "")
-        if not fid and len(rule_ids.get(rule, [])) == 1:
-            fid = rule_ids[rule][0]
+        rlist = by_rule.get(rule, [])
+        fid = by_loc.get((rule, loc)) or (rlist[0] if len(rlist) == 1 else "")
         actions.append(
             {
                 "priority": idx,
@@ -241,19 +237,19 @@ def _normalize_actions(raw_actions: Any, findings: list[dict[str, Any]]) -> list
                 "finding_id": fid,
             }
         )
-    if not actions:
-        actions = [
-            {
-                "priority": i,
-                "title": f["title"],
-                "rule_id": f["rule_id"],
-                "location": f["location"],
-                "action": f["fix_summary"],
-                "finding_id": f["id"],
-            }
-            for i, f in enumerate(findings[:3], start=1)
-        ]
-    return actions
+    if actions:
+        return actions
+    return [
+        {
+            "priority": i,
+            "title": f["title"],
+            "rule_id": f["rule_id"],
+            "location": f["location"],
+            "action": f["fix_summary"],
+            "finding_id": f["id"],
+        }
+        for i, f in enumerate(findings[:3], start=1)
+    ]
 
 
 def _normalize_scan_stats(raw_stats: Any) -> dict[str, Any]:
@@ -262,10 +258,12 @@ def _normalize_scan_stats(raw_stats: Any) -> dict[str, Any]:
     errs: list[dict[str, Any]] = []
     if isinstance(raw_errs, list):
         for e in raw_errs:
-            if isinstance(e, dict):
-                errs.append(e)
-            elif str(e or "").strip():
-                errs.append({"file": str(e).strip(), "error_type": "ParseError"})
+            lbl = str(e or "").strip() if not isinstance(e, dict) else ""
+            errs.append(
+                e
+                if isinstance(e, dict)
+                else {"file": lbl or "unknown", "error_type": "ParseError" if lbl else "Bad"}
+            )
     elif raw_errs is not None:
         errs.append({"file": "scan_stats.parse_errors", "error_type": "MalformedParseErrors"})
     return {
@@ -301,13 +299,12 @@ def _normalize_unverified(
         for err in scan_stats["parse_errors"]
     )
     if scan_stats["parse_error_count"] > parse_rows:
-        missing = scan_stats["parse_error_count"] - parse_rows
-        _add("stage-1-ast", "parse_error", f"{missing} additional file(s) failed AST parsing.")
+        diff = scan_stats["parse_error_count"] - parse_rows
+        _add("stage-1-ast", "parse_error", f"{diff} additional file(s) failed AST parsing.")
     if scan_stats["truncated"]:
         _add("stage-1-walker", "truncated_scope", "Stage-1 budget truncated; raise --max-files.")
-    if scan_stats["skipped_large_files"]:
-        cnt = scan_stats["skipped_large_files"]
-        _add("stage-1-walker", "skipped_large_files", f"{cnt} file(s) exceeded 512 KB prescan cap.")
+    if cnt := scan_stats["skipped_large_files"]:
+        _add("stage-1-walker", "skipped_large_files", f"{cnt} file(s) exceeded 512 KB cap.")
     if raw_unverified is not None and not isinstance(raw_unverified, list):
         _add("unverified", "schema_warning", "Malformed unverified field; expected JSON array.")
     raw_items = raw_unverified if isinstance(raw_unverified, list) else []
@@ -316,9 +313,10 @@ def _normalize_unverified(
             scope = str(item.get("scope") or item.get("file") or "external").strip()
             cat = str(item.get("category") or "manual_check").strip()
             detail = str(item.get("detail") or item.get("note") or "").strip()
-            _add(scope, cat, detail or ("Unverified scope (detail omitted)." if item else ""))
-        elif str(item or "").strip():
-            _add("unverified", "manual_check", str(item).strip())
+            _add(scope, cat, detail or "Unverified scope (detail omitted).")
+        else:
+            text = str(item or "").strip()
+            _add("unverified", "manual_check" if text else "schema_warning", text or "Invalid item")
     return merged
 
 
@@ -337,14 +335,17 @@ def normalize_report_data(raw: dict[str, Any], project_root: Path | None = None)
     if not isinstance(raw, dict):
         raise ValueError("report_input.json root must be a JSON object")
     data = scrub_report_secrets(raw)
+    if "findings" in data and not isinstance(data["findings"], list):
+        raise ValueError("findings must be a JSON array")
     schema_warnings: list[dict[str, str]] = []
+    if "scan_stats" in data and not isinstance(data["scan_stats"], dict):
+        _warn(schema_warnings, "scan_stats", "Malformed or null scan_stats; verify coverage.")
     scan_stats = _normalize_scan_stats(data.get("scan_stats"))
     findings = _normalize_findings(data.get("findings"), project_root, schema_warnings)
     zones, extra_verdict = _normalize_zones(data.get("zones"), findings, schema_warnings)
     unverified = _normalize_unverified(data.get("unverified"), scan_stats, schema_warnings)
 
-    p0 = sum(1 for f in findings if f["severity"] == "P0")
-    p1 = sum(1 for f in findings if f["severity"] == "P1")
+    p0, p1 = (sum(f["severity"] == s for f in findings) for s in ("P0", "P1"))
     min_v = _resolve_min_verdict(p0, p1, zones, unverified, extra_verdict)
     req_v = str(data.get("verdict") or min_v).strip().upper()
     verdict = _worse_verdict(min_v, req_v) if req_v in VERDICT_RANK else min_v
@@ -366,14 +367,14 @@ def normalize_report_data(raw: dict[str, Any], project_root: Path | None = None)
     ][:2]
     raw_stack = data.get("tech_stack") if isinstance(data.get("tech_stack"), list) else []
     now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    blk = f"Go-live blocked by {p0} verified P0 blocker(s) and {p1} P1 warning(s)."
     summaries = {
-        "BLOCK": blk if p0 else "Go-live blocked by zone-level gate failure; resolve blocked zone.",
+        "BLOCK": f"Go-live blocked by {p0} verified P0 blocker(s) and {p1} P1 warning(s)."
+        if p0
+        else "Go-live blocked by zone-level gate failure; resolve blocked zone.",
         "CONDITIONAL": f"Conditional: 0 P0 blockers, {p1} warning(s) or unverified scope(s).",
         "PASS": "All 4 production zones passed Stage-2 with zero unverified blind spots.",
     }
     raw_summary = str(data.get("verdict_summary") or "").strip()
-    summary = summaries[verdict] if (escalated or not raw_summary) else raw_summary
     proj = str(data.get("project_name") or (project_root.name if project_root else "unknown"))
     return scrub_report_secrets(
         {
@@ -384,7 +385,9 @@ def normalize_report_data(raw: dict[str, Any], project_root: Path | None = None)
             "auditor": str(data.get("auditor") or "Host Coding Agent").strip(),
             "tech_stack": [str(t).strip() for t in raw_stack if str(t).strip()],
             "verdict": verdict,
-            "verdict_summary": summary,
+            "verdict_summary": summaries[verdict]
+            if (escalated or not raw_summary)
+            else raw_summary,
             "counts": {"p0": p0, "p1": p1, "total": len(findings), "dismissed": len(dismissed)},
             "scan_stats": scan_stats,
             "zones": zones,

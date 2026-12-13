@@ -24,10 +24,9 @@ from typing import Any
 from prescan import is_inside_directory
 from report_security import (
     _LINE_SPLIT_RE,
-    _PEM_BEGIN_RE,
-    _scrub_line_pem,
     _scrub_list_with_state,
     _scrub_stream_line,
+    new_stream_state,
     safe_nonneg_int,
     scrub_secret_text,
 )
@@ -172,14 +171,13 @@ def _stream_snippet_window(
     ctx = max(0, context)
     start, end = max(1, line - ctx), line + ctx
     out_lines: list[str] = []
-    state: dict[str, Any] = {"in_pem": False, "yaml_indent": None, "triple_q": ""}
+    state = new_stream_state()
     last_idx = 0
     try:
         for idx, raw_line in enumerate(_iter_bounded_lines(raw_fh, MAX_SNIPPET_FILE_BYTES), 1):
             last_idx = idx
             if len(raw_line) > MAX_SNIPPET_LINE_CHARS:
-                if _PEM_BEGIN_RE.search(raw_line) or state["in_pem"]:
-                    _, state["in_pem"] = _scrub_line_pem(raw_line, state["in_pem"])
+                _scrub_stream_line(raw_line, state, is_long=True)
                 if idx >= start:
                     out_lines.append(f"# [Line {idx} omitted: exceeds snippet length limit]")
             else:

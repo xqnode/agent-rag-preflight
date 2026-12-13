@@ -163,7 +163,7 @@
       "verification_note": "Verified on upstream/main (64e1ac65). git grep confirms zero internal callers remain in src/agentscope/.",
       "fix_summary": "Add an explicit timeout parameter (e.g., timeout=(5, 30)) to requests.get(url, timeout=timeout) or deprecate the unused helper.",
       "before_code": "response = requests.get(url)",
-      "after_code": "response = requests.get(url, timeout=timeout)",
+      "after_code": "response = requests.get(url, timeout=(5, 30))",
       "code_snippet": {
         "start_line": 309,
         "hit_line": 312,

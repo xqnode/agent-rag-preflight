@@ -902,6 +902,93 @@ class TestRenderReport(unittest.TestCase):
                     report_snippets.extract_safe_snippet(repo, "VeNv/mod.py", 1, "R04")
                 )
 
+    def test_round2_regressions_multiline_redos_yaml_and_null_schema(self) -> None:
+        # P0-1: Multiline JSON, multiline os.getenv(), and ${KEY:-fallback} must never leak.
+        ml_blob = (
+            '{"password":\n  "DemoVal_527A!"}\n'
+            'password = os.getenv(\n  "DB_PASSWORD",\n  "DemoVal_527B!"\n)\n'
+            "password: ${DB_PASS:-DemoVal_527C!}\n"
+            "ok: ${PROVISIONER_API_KEY:-}\n"
+            "password: | # production\n  DemoVal_527D!\n\n  DemoVal_527E!\n"
+        )
+        scrubbed = report_security.scrub_secret_text(ml_blob)
+        for leak in (
+            "DemoVal_527A!",
+            "DemoVal_527B!",
+            "DemoVal_527C!",
+            "DemoVal_527D!",
+            "DemoVal_527E!",
+        ):
+            self.assertNotIn(leak, scrubbed)
+        self.assertIn("${PROVISIONER_API_KEY:-}", scrubbed)
+
+        # Array/streaming multiline JSON + multiline os.getenv + long-line triple-quote + YAML.
+        arr_html = render_report.render_html_report(
+            {
+                "findings": [
+                    {
+                        "rule_id": "R04",
+                        "severity": "P0",
+                        "file": "a.py",
+                        "line": 2,
+                        "code_snippet": {
+                            "start_line": 1,
+                            "hit_line": 2,
+                            "lines": [
+                                '{"password":',
+                                '  "StreamArrSecret_1"}',
+                                "password = os.getenv(",
+                                '  "DB_PASSWORD",',
+                                '  "StreamArrSecret_2"',
+                                ")",
+                                "password: | # comment",
+                                "  StreamArrSecret_3",
+                            ],
+                        },
+                    }
+                ]
+            }
+        )
+        for leak in ("StreamArrSecret_1", "StreamArrSecret_2", "StreamArrSecret_3"):
+            self.assertNotIn(leak, arr_html)
+
+        long_triple = io.BytesIO(
+            ("password = " + " " * 2100 + '"""\nLongTripleSecret_99\n"""\nx = 1\n').encode("utf-8")
+        )
+        lt_snip = report_snippets._stream_snippet_window(long_triple, "a.py", 2, 1)
+        self.assertIsNotNone(lt_snip)
+        self.assertNotIn("LongTripleSecret_99", "\n".join(lt_snip["lines"]))
+
+        # P1-1: Unclosed quote with 30 backslashes must stay linear (< 0.05s, zero 2^N ReDoS).
+        t0 = time.perf_counter()
+        report_security.scrub_secret_text('password = "' + "\\" * 30)
+        report_security.scrub_secret_text('password = os.getenv("K", "' + "\\" * 30)
+        self.assertLess(time.perf_counter() - t0, 0.05)
+
+        # P1-3: Explicit findings:null, unverified:[{}], parse_errors:[null], bad scan_stats/zone.
+        base_pass = {
+            "verdict": "PASS",
+            "zones": {
+                "zone_1_rag": {"status": "PASS"},
+                "zone_2_tools": {"status": "PASS"},
+                "zone_3_cost": {"status": "PASS"},
+                "zone_4_resilience": {"status": "PASS"},
+            },
+        }
+        with self.assertRaises(ValueError):
+            report_model.normalize_report_data({**base_pass, "findings": None})
+        for bad_patch, expected_v in (
+            ({"unverified": [{}]}, "CONDITIONAL"),
+            ({"scan_stats": {"parse_errors": [None]}}, "CONDITIONAL"),
+            ({"scan_stats": "unavailable"}, "CONDITIONAL"),
+            (
+                {"zones": {**base_pass["zones"], "Z1": {"status": "PASS"}, "zone_1_rag": "BLOCK"}},
+                "BLOCK",
+            ),
+        ):
+            res = report_model.normalize_report_data({**base_pass, **bad_patch})
+            self.assertEqual(res["verdict"], expected_v)
+
 
 if __name__ == "__main__":
     unittest.main()

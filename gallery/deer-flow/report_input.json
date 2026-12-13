@@ -83,9 +83,9 @@
       "line": 11,
       "impact": "HitlApprovalConfig.enabled defaults to False (gateway startup explicitly logs a warning at backend/app/gateway/app.py:722). High-risk write or external side-effect tools execute autonomously without human confirmation unless explicitly enabled.",
       "verification_note": "Verified on upstream/main (037bbdc16). Full HITL approval engine and ApprovalStore exist in-repo and only require opt-in configuration.",
-      "fix_summary": "Enable hitl_approval.enabled: true and list write/mutating tools under hitl_approval.tools with non_interactive: deny.",
+      "fix_summary": "Enable hitl_approval.enabled: true, set non_interactive: deny, and list mandatory human-confirmed write/mutating tools under always_ask_tools (config.example.yaml:2361, which cannot be bypassed by auto-review or thread grants).",
       "before_code": "hitl_approval:\n  enabled: false",
-      "after_code": "hitl_approval:\n  enabled: true\n  non_interactive: deny\n  tools: [bash, write_file, send_message]",
+      "after_code": "hitl_approval:\n  enabled: true\n  non_interactive: deny\n  always_ask_tools: [bash, write_file, send_message]",
       "code_snippet": {
         "start_line": 8,
         "hit_line": 11,
@@ -137,7 +137,7 @@
       "verification_note": "Verified on upstream/main (037bbdc16). Built-in thread/project stores enforce user_id scoping; this gap only applies when plugging in custom non-scoped retrieval providers or enabling public exposure.",
       "fix_summary": "Implement search_scoped() on every custom enterprise RetrievalProvider, disable local self-registration when using SSO, and inject AUTH_JWT_SECRET from a secret manager.",
       "before_code": "class CustomKB(RetrievalProvider):\n    async def search(self, query: str) -> RetrievalResult: ...",
-      "after_code": "class CustomKB(RetrievalProvider):\n    async def search_scoped(self, query: str, *, context: KnowledgeRequestContext) -> RetrievalResult:\n        return await self._query_for_user(query, user_id=context.authenticated_user_id)",
+      "after_code": "class CustomKB(RetrievalProvider):\n    async def search_scoped(self, query: str, *, context: KnowledgeRequestContext) -> RetrievalResult:\n        if not context.authenticated_user_id or context.authenticated_user_id != context.user_id:\n            raise PermissionError(\"Missing or mismatched authenticated_user_id\")\n        return await self._query_for_user(query, user_id=context.authenticated_user_id)",
       "code_snippet": {
         "start_line": 181,
         "hit_line": 184,
@@ -164,7 +164,7 @@
       "title": "Enable HITL tool approval for mutating tools",
       "rule_id": "R06",
       "location": "backend/packages/harness/deerflow/config/hitl_approval_config.py:11",
-      "action": "Set hitl_approval.enabled: true (non_interactive: deny) and register write/external-mutation tools in hitl_approval.tools before production exposure."
+      "action": "Set hitl_approval.enabled: true (non_interactive: deny) and register mandatory-approval mutating tools in hitl_approval.always_ask_tools before production exposure."
     },
     {
       "title": "Turn on per-run token_budget and external gateway quotas",
@@ -196,7 +196,7 @@
       "rule_id": "R15",
       "location": "backend/app/gateway/routers/runs.py:50 & thread_runs.py:1383,1687,1771",
       "status": "Verified Safe",
-      "reason": "All SSE run routes delegate to sse_consumer() (services.py:3738-3874), which checks request.is_disconnected(), handles GeneratorExit/CancelledError, and cancels local runs when on_disconnect='cancel' (default)."
+      "reason": "Creator SSE run routes delegate to sse_consumer() (services.py:3749-3761,3871-3873), which checks request.is_disconnected(), handles GeneratorExit/CancelledError, and cancels local runs when on_disconnect='cancel'; read-only observer joins intentionally pass apply_on_disconnect=False (thread_runs.py:1690,1777) so observers cannot cancel the creator's run."
     },
     {
       "rule_id": "R15",

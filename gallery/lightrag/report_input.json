@@ -20,6 +20,7 @@
   "verdict_summary": "Default OSS Setup vs Enterprise Production Gap: LightRAG excels at single-workspace graph+vector RAG (verified safe SQL migrations, built-in empty-retrieval refusal with structured citations, and MCP write tools disabled by default). Multi-tenant enterprise go-live is blocked by its default single-workspace server architecture and open guest-mode JWT fallback.",
   "scan_stats": {
     "scanned_files": 450,
+    "skipped_large_files": 2,
     "excluded_non_prod_files": 1043,
     "skipped_sensitive_files": 5,
     "truncated": false,
@@ -58,9 +59,9 @@
       "line": 2684,
       "impact": "lightrag-server instantiates a single LightRAG(workspace=args.workspace) per process (lightrag_server.py:2681-2684). Although storage backends (pgvector, Qdrant, Milvus) filter by that static workspace, HTTP /query endpoints carry no authenticated tenant_id/ACL filter (multi-workspace server isolation remains an open design RFC #3631 / #2904; doc_ids in base.py:217-230 is a naive-mode-only relevance filter rejected in default mix mode at operate.py:5389). Deploying one shared server across multiple enterprise tenants leaks all indexed documents and graph entities across users.",
       "verification_note": "Verified on upstream/main (ff0190dc). PGVectorStorage.query (postgres_impl.py:5770) and QdrantVectorDBStorage.query (qdrant_impl.py:949) filter by process-static self.workspace; operate.py:5389 raises QueryDocFilterError if doc_ids is passed outside mode='naive', so workspaces remain the sole multi-tenant isolation boundary.",
-      "fix_summary": "Route authenticated tenants to isolated per-tenant lightrag-server instances/workspaces at the API gateway (or restrict to naive mode if applying server-derived doc_ids scoping).",
+      "fix_summary": "Route authenticated tenants to isolated per-tenant lightrag-server instances/workspaces at the API gateway (sharing one instance across document, query, and graph routes leaks data, and doc_ids is a naive-mode-only relevance filter, not ACL), and verify storage-backend configs do not override the effective workspace.",
       "before_code": "# Single process-wide LightRAG instance shared by all callers\nrag = LightRAG(working_dir=args.working_dir, workspace=args.workspace)",
-      "after_code": "# Route authenticated tenant claims to an isolated workspace/instance at the API gateway\ntenant_rag = tenant_registry.get_or_create(workspace=auth.tenant_id)\nresult = await tenant_rag.aquery_llm(req.query, param=param)",
+      "after_code": "# Route authenticated tenant claims to a dedicated per-tenant instance/workspace\n# and ensure storage backend env vars (e.g. POSTGRES_WORKSPACE / QDRANT_WORKSPACE) do not override it\ntenant_rag = tenant_registry.get_or_create(workspace=auth.tenant_id)\nresult = await tenant_rag.aquery_llm(req.query, param=param)",
       "code_snippet": {
         "start_line": 2681,
         "hit_line": 2684,
@@ -185,13 +186,13 @@
       "rule_id": "R04",
       "location": "lightrag/tools/chunk_tracking_repair.py:230,232,240",
       "status": "Verified Safe",
-      "reason": "Offline CLI repair utility; table names are whitelisted against {'objects', 'rows', 'chunks'} (line 227) and values bind via ? placeholders."
+      "reason": "Offline CLI repair utility; count() whitelists table names against {'objects', 'rows', 'chunks'} (line 227), iter_keys() (lines 237-240) is invoked only with fixed literal table names at lines 804 and 953, and all runtime values bind via ? placeholders."
     },
     {
       "rule_id": "R02",
-      "location": "lightrag/operate.py:8194,8210 & lightrag/lightrag.py:7166",
+      "location": "lightrag/operate.py:8221-8225 & lightrag/lightrag.py:7166",
       "status": "Verified Safe",
-      "reason": "Empty retrieval explicitly short-circuits to PROMPTS['fail_response'] with llm_generated=False without invoking the answering LLM, and chunks bind to structured references."
+      "reason": "Empty chunk retrieval short-circuits at operate.py:8221-8225 (returning None before LLM invocation, surfaced via PROMPTS['fail_response'] with llm_generated=False at lightrag.py:7166), and retrieved chunks bind to structured references."
     },
     {
       "rule_id": "R06",
@@ -219,6 +220,11 @@
     }
   ],
   "unverified": [
+    {
+      "scope": "Stage-1 skipped >512 KB files (2)",
+      "category": "skipped_large_files",
+      "detail": "Stage-1 skipped lightrag/lightrag.py (530,064 B) and vendored lightrag/api/static/swagger-ui/swagger-ui-bundle.js (1,510,313 B) due to its 512 KB static scan cap. Core storage defaults and refusal paths in lightrag/lightrag.py (lines 890, 7166) were manually inspected during Stage-2; full AST coverage of lightrag.py remains outside automated Stage-1 prescan."
+    },
     {
       "scope": "External AI Gateway & Reverse Proxy",
       "category": "external_dependency",
