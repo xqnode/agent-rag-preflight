@@ -108,10 +108,11 @@ messages = [
 - **Verify**: Module-level `sessions = {}` dicts inside FastAPI/Flask servers split state across
   workers and leak memory unboundedly. Mark `N/A` for single-process local CLIs.
 
-### R15 (Tier B) — SSE / Streaming Disconnect & Mid-Stream Revocation
-- **Verify**: Check whether `StreamingResponse` / `EventSourceResponse` generators monitor
-  `request.is_disconnected()` / `asyncio.CancelledError` and close the upstream LLM stream inside
-  `finally` so aborted browsers do not keep burning tokens silently.
+### R15 (Tier B) — SSE / Streaming Disconnect & Client Stream Lifecycle
+- **Verify**: Check whether `StreamingResponse` / `EventSourceResponse` / `StreamResponse`
+  generators monitor `request.is_disconnected()` / `asyncio.CancelledError` and close upstream LLM
+  streams inside `finally`, and whether raw client HTTP streaming calls (`requests.*(..., stream=True)`
+  or `httpx.stream`) use `with` or `try/finally: response.close()` across retries and early exits.
 
 ### R16 (Tier B) — Outbound HTTP Timeout & Offline Eval Presence
 - **Verify**: Check raw `requests`/`httpx` tool calls for explicit timeouts (OpenAI/Anthropic SDK

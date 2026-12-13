@@ -189,3 +189,31 @@ def has_volatile(expr: ast.AST, volatiles: set[str], aliases: dict[str, str]) ->
         elif isinstance(sub, ast.Name) and sub.id in volatiles:
             return True
     return False
+
+
+def has_finally_close_guard(scope: ast.AST) -> bool:
+    """Return True if scope has a try/finally calling close/aclose/release_conn."""
+    for sub in walk_local(scope):
+        if not (isinstance(sub, ast.Try) and sub.finalbody):
+            continue
+        for node in (n for s in sub.finalbody for n in ast.walk(s) if isinstance(n, ast.Call)):
+            nm = call_name(node).rsplit(".", 1)[-1].lower()
+            if "close" in nm or nm == "release_conn":
+                return True
+    return False
+
+
+def with_managed_call_ids(scope: ast.AST) -> set[int]:
+    """Collect Call node ids directly managed by with/async with (or closing(...))."""
+    ids: set[int] = set()
+    for sub in walk_local(scope):
+        if not isinstance(sub, (ast.With, ast.AsyncWith)):
+            continue
+        for item in sub.items:
+            expr = item.context_expr
+            if isinstance(expr, ast.Call):
+                ids.add(id(expr))
+                if call_name(expr).endswith("closing") and expr.args:
+                    if isinstance(expr.args[0], ast.Call):
+                        ids.add(id(expr.args[0]))
+    return ids

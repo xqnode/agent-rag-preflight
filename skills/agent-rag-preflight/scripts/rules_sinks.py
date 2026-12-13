@@ -11,7 +11,14 @@ import ast
 import re
 from typing import Any
 
-from ast_helpers import VECTOR_OBJ_TOKENS, call_name, full_attr_chain, walk_local
+from ast_helpers import (
+    VECTOR_OBJ_TOKENS,
+    call_name,
+    full_attr_chain,
+    has_finally_close_guard,
+    walk_local,
+    with_managed_call_ids,
+)
 
 SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("api_key_literal", re.compile(r"""["'](sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,})["']""")),
@@ -85,6 +92,15 @@ RAW_HTTP_CALLS = frozenset(
     "requests.get requests.post requests.put requests.delete requests.patch requests.request "
     "httpx.get httpx.post httpx.put httpx.delete httpx.patch httpx.request "
     "httpx.Client httpx.AsyncClient".split()
+)
+HTTP_STREAM_METHODS = frozenset("get post put delete patch request send".split())
+HTTP_CLIENT_HINTS = ("requests", "httpx", "session", "client", "http")
+SERVER_STREAM_SUFFIXES = (
+    "StreamingResponse",
+    "EventSourceResponse",
+    "StreamResponse",
+    ".astream_events",
+    ".astream",
 )
 
 
@@ -169,6 +185,25 @@ def _has_ast_disconnect_guard(fn: ast.AST) -> bool:
     return False
 
 
+def _is_client_http_stream(node: ast.Call, cname: str, attr: str) -> bool:
+    """Detect raw client HTTP streaming calls (requests/httpx stream=True or .stream())."""
+    recv = full_attr_chain(node.func.value).lower() if isinstance(node.func, ast.Attribute) else ""
+    if cname not in RAW_HTTP_CALLS and not any(tok in recv for tok in HTTP_CLIENT_HINTS):
+        return False
+    if attr == "stream":
+        return True
+    if attr not in HTTP_STREAM_METHODS:
+        return False
+    kw = next((k for k in node.keywords if k.arg == "stream"), None)
+    if kw is None:
+        return False
+    return not (isinstance(kw.value, ast.Constant) and kw.value.value in (False, None))
+
+
+def _emit(sinks: dict[str, list[dict[str, Any]]], rid: str, **item: Any) -> None:
+    sinks[rid].append(item)
+
+
 def _inspect_fn_sinks(
     fn: ast.FunctionDef | ast.AsyncFunctionDef, rel: str, sinks: dict[str, list[dict[str, Any]]]
 ) -> None:
@@ -179,116 +214,130 @@ def _inspect_fn_sinks(
     ]
     calls = [n for n in local_nodes if isinstance(n, ast.Call)]
     chains = [full_attr_chain(c.func) for c in calls]
-
-    has_llm = any(
+    if bool(names & RAG_CONTEXT_TOKENS) and any(
         ch.endswith(LLM_CALL_SUFFIXES) or call_name(c) in LLM_CTOR_NAMES
         for c, ch in zip(calls, chains, strict=False)
-    )
-    if has_llm and bool(names & RAG_CONTEXT_TOKENS):
-        sinks["R02"].append(
-            {
-                "file": rel,
-                "line": fn.lineno,
-                "symbol": fn.name,
-                "note": "RAG prompt assembly + LLM call (verify refusal gate & citations)",
-            }
+    ):
+        _emit(
+            sinks,
+            "R02",
+            file=rel,
+            line=fn.lineno,
+            symbol=fn.name,
+            note="RAG prompt assembly + LLM call (verify refusal gate & citations)",
         )
-
     if any(_is_tool_decorator(dec) for dec in fn.decorator_list):
         has_write = any(WRITE_SQL_RE.search(s) for s in strings) or any(
             ch.endswith((".post", ".put", ".patch", ".delete", ".unlink", ".write_text"))
             for ch in chains
         )
         has_hitl = any(tok in nm for nm in names for tok in HITL_GUARD_TOKENS)
-        sinks["R06"].append(
-            {
-                "file": rel,
-                "line": fn.lineno,
-                "symbol": fn.name,
-                "has_write_hint": has_write,
-                "has_local_hitl_hint": has_hitl,
-                "note": "Agent tool entrypoint (verify HITL approval & idempotency)",
-            }
+        _emit(
+            sinks,
+            "R06",
+            file=rel,
+            line=fn.lineno,
+            symbol=fn.name,
+            has_write_hint=has_write,
+            has_local_hitl_hint=has_hitl,
+            note="Agent tool entrypoint (verify HITL approval & idempotency)",
         )
 
 
-def _inspect_call_sinks(
-    node: ast.Call, rel: str, has_disconnect_guard: bool, sinks: dict[str, list[dict[str, Any]]]
+def _inspect_stream_and_http_sinks(
+    node: ast.Call,
+    rel: str,
+    sig: tuple[str, str, str],
+    guards: tuple[bool, bool, set[int]],
+    sinks: dict[str, list[dict[str, Any]]],
 ) -> None:
-    cname = call_name(node)
-    chain = full_attr_chain(node.func)
-    attr = node.func.attr if isinstance(node.func, ast.Attribute) else ""
-
-    if attr in HIGH_SIGNAL_VECTOR_METHODS or (
-        attr in GENERIC_VECTOR_METHODS
-        and (
-            any(tok in full_attr_chain(node.func.value).lower() for tok in VECTOR_OBJ_TOKENS)
-            or "retriever" in full_attr_chain(node.func.value).lower()
+    cname, chain, attr = sig
+    has_disc, has_close, with_ids = guards
+    if chain.endswith(SERVER_STREAM_SUFFIXES):
+        _emit(
+            sinks,
+            "R15",
+            file=rel,
+            line=node.lineno,
+            call=chain or cname,
+            has_local_disconnect_guard=has_disc,
+            note="Streaming/SSE endpoint (verify upstream cancel & mid-stream revoke)",
         )
-    ):
-        sinks["R01"].append(
-            {
-                "file": rel,
-                "line": node.lineno,
-                "call": chain or cname,
-                "has_local_filter_kwarg": any(kw.arg in ACL_FILTER_KWARGS for kw in node.keywords),
-                "note": "Vector query site (trace upstream tenant/ACL filter or RLS)",
-            }
+    elif id(node) not in with_ids and _is_client_http_stream(node, cname, attr):
+        _emit(
+            sinks,
+            "R15",
+            file=rel,
+            line=node.lineno,
+            call=chain or cname,
+            has_local_disconnect_guard=has_close or has_disc,
+            note="Client HTTP stream outside 'with' (verify finally close() on all exits)",
         )
-
-    if cname in {"StructuredTool", "FunctionTool"} or chain.endswith(
-        (".bind_tools", "StructuredTool.from_function", "FunctionTool.from_defaults")
-    ):
-        sinks["R06"].append(
-            {
-                "file": rel,
-                "line": node.lineno,
-                "symbol": chain or cname,
-                "has_write_hint": False,
-                "has_local_hitl_hint": False,
-                "note": "Tool binding/registration site (audit write governance)",
-            }
-        )
-
-    if chain.endswith(LLM_CALL_SUFFIXES) or cname in LLM_CTOR_NAMES:
-        sinks["R11"].append(
-            {
-                "file": rel,
-                "line": node.lineno,
-                "call": chain or cname,
-                "has_max_tokens_arg": any(kw.arg in MAX_TOKEN_KWARGS for kw in node.keywords),
-                "note": "LLM call site (verify app/gateway budget circuit breaker)",
-            }
-        )
-
-    if chain.endswith(("StreamingResponse", "EventSourceResponse", ".astream_events", ".astream")):
-        sinks["R15"].append(
-            {
-                "file": rel,
-                "line": node.lineno,
-                "call": chain or cname,
-                "has_local_disconnect_guard": has_disconnect_guard,
-                "note": "Streaming/SSE endpoint (verify upstream cancel & mid-stream revoke)",
-            }
-        )
-
     if cname in RAW_HTTP_CALLS:
         tm_kw = next((kw for kw in node.keywords if kw.arg in {"timeout", "request_timeout"}), None)
         has_star = any(kw.arg is None for kw in node.keywords)
-        is_explicit_none = (
+        is_none = (
             tm_kw is not None
             and isinstance(tm_kw.value, ast.Constant)
             and tm_kw.value.value is None
         )
-        if (tm_kw is None and not has_star) or is_explicit_none:
-            sinks["R16"].append(
-                {
-                    "file": rel,
-                    "line": node.lineno,
-                    "call": cname,
-                    "note": f"{cname}() missing timeout",
-                }
+        if (tm_kw is None and not has_star) or is_none:
+            _emit(
+                sinks,
+                "R16",
+                file=rel,
+                line=node.lineno,
+                call=cname,
+                note=f"{cname}() missing timeout",
             )
+
+
+def _inspect_call_sinks(
+    node: ast.Call,
+    rel: str,
+    guards: tuple[bool, bool, set[int]],
+    sinks: dict[str, list[dict[str, Any]]],
+) -> None:
+    cname, chain = call_name(node), full_attr_chain(node.func)
+    attr = node.func.attr if isinstance(node.func, ast.Attribute) else ""
+    recv = full_attr_chain(node.func.value).lower() if isinstance(node.func, ast.Attribute) else ""
+    if attr in HIGH_SIGNAL_VECTOR_METHODS or (
+        attr in GENERIC_VECTOR_METHODS
+        and ("retriever" in recv or any(tok in recv for tok in VECTOR_OBJ_TOKENS))
+    ):
+        _emit(
+            sinks,
+            "R01",
+            file=rel,
+            line=node.lineno,
+            call=chain or cname,
+            has_local_filter_kwarg=any(kw.arg in ACL_FILTER_KWARGS for kw in node.keywords),
+            note="Vector query site (trace upstream tenant/ACL filter or RLS)",
+        )
+    if cname in {"StructuredTool", "FunctionTool"} or chain.endswith(
+        (".bind_tools", "StructuredTool.from_function", "FunctionTool.from_defaults")
+    ):
+        _emit(
+            sinks,
+            "R06",
+            file=rel,
+            line=node.lineno,
+            symbol=chain or cname,
+            has_write_hint=False,
+            has_local_hitl_hint=False,
+            note="Tool binding/registration site (audit write governance)",
+        )
+    if chain.endswith(LLM_CALL_SUFFIXES) or cname in LLM_CTOR_NAMES:
+        _emit(
+            sinks,
+            "R11",
+            file=rel,
+            line=node.lineno,
+            call=chain or cname,
+            has_max_tokens_arg=any(kw.arg in MAX_TOKEN_KWARGS for kw in node.keywords),
+            note="LLM call site (verify app/gateway budget circuit breaker)",
+        )
+    _inspect_stream_and_http_sinks(node, rel, (cname, chain, attr), guards, sinks)
 
 
 def analyze_python_tier_b_sinks(tree: ast.Module, rel_path: str) -> dict[str, list[dict[str, Any]]]:
@@ -300,17 +349,22 @@ def analyze_python_tier_b_sinks(tree: ast.Module, rel_path: str) -> dict[str, li
     seen_calls: set[int] = set()
     for fn in funcs:
         _inspect_fn_sinks(fn, rel_path, sinks)
-        has_guard = _has_ast_disconnect_guard(fn)
+        guards = (
+            _has_ast_disconnect_guard(fn),
+            has_finally_close_guard(fn),
+            with_managed_call_ids(fn),
+        )
         for sub in walk_local(fn):
             if isinstance(sub, ast.Call) and id(sub) not in seen_calls:
                 seen_calls.add(id(sub))
-                _inspect_call_sinks(sub, rel_path, has_guard, sinks)
+                _inspect_call_sinks(sub, rel_path, guards, sinks)
 
     # Catch module-level and class-body executable calls not inside any function.
+    mod_guards = (False, has_finally_close_guard(tree), with_managed_call_ids(tree))
     for sub in ast.walk(tree):
         if isinstance(sub, ast.Call) and id(sub) not in seen_calls:
             seen_calls.add(id(sub))
-            _inspect_call_sinks(sub, rel_path, False, sinks)
+            _inspect_call_sinks(sub, rel_path, mod_guards, sinks)
     return sinks
 
 

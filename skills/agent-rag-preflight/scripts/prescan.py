@@ -56,7 +56,7 @@ TIER_B_META: dict[str, tuple[str, str, str]] = {
     "R02": ("zone_1_rag", "RAG prompt assembly sites", "Verify refusal gate & citations"),
     "R06": ("zone_2_tools", "Agent tool entrypoints", "Verify HITL approval & idempotency"),
     "R11": ("zone_3_cost", "LLM request call sites", "Verify budget circuit breaker"),
-    "R15": ("zone_4_resilience", "SSE / Streaming endpoints", "Verify disconnect cancel"),
+    "R15": ("zone_4_resilience", "SSE & client HTTP streams", "Verify disconnect & stream close"),
     "R16": ("zone_4_resilience", "HTTP calls without timeout", "Verify timeout & retry bounds"),
 }
 

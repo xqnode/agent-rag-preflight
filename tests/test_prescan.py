@@ -333,6 +333,53 @@ class TestPreflightPrescan(unittest.TestCase):
         self.assertTrue(remove_sink["has_write_hint"])
         self.assertFalse(remove_sink["has_local_hitl_hint"])
 
+    def test_r15_client_http_stream_lifecycle_and_anti_fp(self) -> None:
+        code = (
+            "from contextlib import closing\n"
+            "import httpx, requests\n"
+            "from aiohttp import web\n"
+            "def bad_claude_style(url, watchdog):\n"
+            "    try:\n"
+            "        resp = requests.post(url, stream=True, timeout=60)\n"
+            "        for line in resp.iter_lines():\n"
+            "            yield line\n"
+            "    finally:\n"
+            "        watchdog.stop()\n"
+            "def bad_gemini_style(url, stream):\n"
+            "    return requests.post(url, stream=stream, timeout=60)\n"
+            "def bad_httpx_stream(url):\n"
+            "    return httpx.stream('POST', url, timeout=30)\n"
+            "def guarded_finally_close(url):\n"
+            "    resp = None\n"
+            "    try:\n"
+            "        resp = requests.post(url, stream=True, timeout=60)\n"
+            "        yield from resp.iter_lines()\n"
+            "    finally:\n"
+            "        _close_response(resp)\n"
+            "def safe_with_managed(url, client):\n"
+            "    with requests.post(url, stream=True, timeout=30) as r1:\n"
+            "        _ = r1\n"
+            "    with closing(requests.get(url, stream=True, timeout=30)) as r2:\n"
+            "        _ = r2\n"
+            "    with httpx.stream('GET', url, timeout=30) as r3:\n"
+            "        _ = r3\n"
+            "    requests.post(url, stream=False, timeout=30)\n"
+            "    client.chat.completions.create(model='m', messages=[], stream=True)\n"
+            "async def safe_async_with(client, url):\n"
+            "    async with client.stream('POST', url) as resp:\n"
+            "        return resp\n"
+            "async def aiohttp_sse():\n"
+            "    return web.StreamResponse()\n"
+        )
+        r15 = _tier_b(code)["R15"]
+        by_line = {it["line"]: it for it in r15}
+        self.assertEqual(set(by_line), {6, 12, 14, 18, 35})
+        self.assertFalse(by_line[6]["has_local_disconnect_guard"])
+        self.assertFalse(by_line[12]["has_local_disconnect_guard"])
+        self.assertFalse(by_line[14]["has_local_disconnect_guard"])
+        self.assertTrue(by_line[18]["has_local_disconnect_guard"])
+        self.assertFalse(by_line[35]["has_local_disconnect_guard"])
+
     def test_p1_walker_balanced_bfs_oversize_bom_recursion_truncation_and_p2(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
