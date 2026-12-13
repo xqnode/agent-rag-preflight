@@ -16,7 +16,7 @@
     "Next.js"
   ],
   "verdict": "CONDITIONAL",
-  "verdict_summary": "Default OSS Setup vs Enterprise Production Gap: 0 P0 blockers (strong built-in auth, parameterized SQL, SSE on_disconnect='cancel' cleanup, and recursion_limit=100). 4 P1 enterprise hardening gaps stem from single-node local defaults (InMemorySaver, hitl_approval disabled, LocalSandboxProvider, token_budget disabled).",
+  "verdict_summary": "Default OSS Setup vs Enterprise Production Gap: 0 P0 blockers (strong built-in auth, parameterized SQL, LocalSandboxProvider host-bash disabled, SSE on_disconnect='cancel' cleanup, and recursion_limit=100). 3 P1 enterprise hardening gaps stem from single-node local defaults (SQLite checkpointer + in-memory webhook dedupe, hitl_approval disabled, token_budget disabled).",
   "scan_stats": {
     "scanned_files": 1827,
     "excluded_non_prod_files": 2351,
@@ -33,8 +33,8 @@
     },
     "zone_2_tools": {
       "status": "WARN",
-      "score": 70,
-      "summary": "All 17 static SQL hits verified safe (quoted/parameterized); enterprise gap is default hitl_approval.enabled=False and config.example.yaml LocalSandboxProvider."
+      "score": 76,
+      "summary": "All 17 static SQL hits verified safe and LocalSandboxProvider explicitly disables host bash execution; remaining enterprise gap is default hitl_approval.enabled=False."
     },
     "zone_3_cost": {
       "status": "WARN",
@@ -44,7 +44,7 @@
     "zone_4_resilience": {
       "status": "WARN",
       "score": 80,
-      "summary": "SSE sse_consumer cleanly enforces on_disconnect='cancel' and all HTTP calls set per-request timeouts; default database.backend='memory' uses InMemorySaver."
+      "summary": "SSE sse_consumer cleanly enforces on_disconnect='cancel' and all HTTP calls set per-request timeouts; default config uses single-node SQLite persistence and in-process webhook dedupe rather than shared PostgreSQL."
     }
   },
   "findings": [
@@ -52,25 +52,25 @@
       "rule_id": "R13",
       "zone": "zone_4_resilience",
       "severity": "P1",
-      "title": "Default persistence backend falls back to InMemorySaver (non-persistent)",
-      "file": "backend/packages/harness/deerflow/config/database_config.py",
-      "line": 144,
-      "impact": "Out-of-the-box config defaults database.backend to 'memory', routing checkpoints to InMemorySaver (async_provider.py:118,216). In-flight multi-step agent threads and approvals are lost on container restart and split across multi-worker replicas.",
-      "verification_note": "Verified on upstream/main (037bbdc16). Both static StateGraph.compile() AST hits bind the configured checkpointer via CheckpointStateAccessor.bind(), so durability depends entirely on switching database.backend away from 'memory'.",
-      "fix_summary": "Set database.backend: postgres with $DEER_FLOW_POSTGRES_URL (and Redis stream bridge for multi-worker SSE) before production deployment.",
-      "before_code": "database:\n  backend: memory  # default: InMemorySaver + in-memory stores",
+      "title": "Default persistence uses single-node SQLite and in-process webhook dedupe (not multi-replica ready)",
+      "file": "config.example.yaml",
+      "line": 3049,
+      "impact": "Config loading defaults database.backend to local 'sqlite' (config.example.yaml:3049 and app_config.py:81-84,603-612 -> AsyncSqliteSaver under .deer-flow/data), and inbound webhook dedupe falls back to an in-process memory store whenever database.backend != 'postgres' (config.example.yaml:3057-3060). While single-node restarts persist safely, multi-replica deployments split checkpoints, threads, and webhook deduplication across pods.",
+      "verification_note": "Verified on upstream/main (037bbdc16). Both static StateGraph.compile() AST hits bind the configured checkpointer via CheckpointStateAccessor.bind(), and app_config.py overrides DatabaseConfig's field default with sqlite; multi-replica durability requires switching to PostgreSQL.",
+      "fix_summary": "Set database.backend: postgres with $DEER_FLOW_POSTGRES_URL (and Redis stream bridge for multi-worker SSE) before running multiple API/worker replicas.",
+      "before_code": "database:\n  backend: sqlite\n  sqlite_dir: .deer-flow/data",
       "after_code": "database:\n  backend: postgres\n  postgres_url: $DEER_FLOW_POSTGRES_URL",
       "code_snippet": {
-        "start_line": 141,
-        "hit_line": 144,
+        "start_line": 3046,
+        "hit_line": 3049,
         "lines": [
+          "#   4. Verify with `SHOW search_path;` and a smoke test (create a run, read",
+          "#      its history). The `public` schema should gain no new DeerFlow tables.",
+          "database:",
+          "  backend: sqlite",
+          "  sqlite_dir: .deer-flow/data",
           "",
-          "",
-          "class DatabaseConfig(BaseModel):",
-          "    backend: Literal[\"memory\", \"sqlite\", \"postgres\"] = Field(",
-          "        default=\"memory\",",
-          "        description=(\"Storage backend for both checkpointer and application data. 'memory' for development (no persistence across restarts), 'sqlite' for single-node deployment, 'postgres' for production multi-node deployment.\"),",
-          "    )"
+          "# ============================================================================"
         ]
       }
     },
@@ -97,32 +97,6 @@
           "        default=False,",
           "        description=\"Enable runtime approval of selected and unknown tools\",",
           "    )"
-        ]
-      }
-    },
-    {
-      "rule_id": "R05",
-      "zone": "zone_2_tools",
-      "severity": "P1",
-      "title": "Default config.example.yaml uses LocalSandboxProvider (host-process execution)",
-      "file": "config.example.yaml",
-      "line": 1852,
-      "impact": "The default sandbox template binds deerflow.sandbox.local:LocalSandboxProvider, executing agent code/shell tools directly in the gateway host/container OS context rather than an isolated per-thread container or MicroVM.",
-      "verification_note": "Verified on upstream/main (037bbdc16). Container/MicroVM providers (AioSandboxProvider, BoxliteProvider, E2BSandboxProvider, OpenSandboxProvider) are built in and ready to configure.",
-      "fix_summary": "Switch sandbox.use to an isolated container or MicroVM provider (AioSandboxProvider, BoxliteProvider, or E2BSandboxProvider) for multi-user deployments.",
-      "before_code": "sandbox:\n  use: deerflow.sandbox.local:LocalSandboxProvider",
-      "after_code": "sandbox:\n  use: deerflow.sandbox.aio:AioSandboxProvider\n  image: $DEER_FLOW_SANDBOX_IMAGE",
-      "code_snippet": {
-        "start_line": 1849,
-        "hit_line": 1852,
-        "lines": [
-          "# Option 1: Local Sandbox (Default)",
-          "# Serves workspace file operations",
-          "sandbox:",
-          "  use: deerflow.sandbox.local:LocalSandboxProvider",
-          "  # For AioSandboxProvider and VeFaaSSandboxProvider only: overlap likely",
-          "  # sandbox work with the first model call. Disabled by default; ignored by",
-          "  # other providers."
         ]
       }
     },
@@ -181,16 +155,16 @@
   ],
   "top_actions": [
     {
-      "title": "Switch persistence backend from memory to PostgreSQL",
+      "title": "Switch persistence backend from single-node SQLite to PostgreSQL",
       "rule_id": "R13",
-      "location": "backend/packages/harness/deerflow/config/database_config.py:144",
-      "action": "Set database.backend: postgres with $DEER_FLOW_POSTGRES_URL so checkpoints, threads, and HITL approvals survive restarts and scale across workers."
+      "location": "config.example.yaml:3049",
+      "action": "Set database.backend: postgres with $DEER_FLOW_POSTGRES_URL so checkpoints, threads, HITL approvals, and inbound webhook dedupe share state across multi-replica pods."
     },
     {
-      "title": "Enable HITL tool approval and isolated sandbox provider",
+      "title": "Enable HITL tool approval for mutating tools",
       "rule_id": "R06",
       "location": "backend/packages/harness/deerflow/config/hitl_approval_config.py:11",
-      "action": "Set hitl_approval.enabled: true (non_interactive: deny) and replace LocalSandboxProvider in config.yaml with AioSandboxProvider / BoxliteProvider / E2BSandboxProvider."
+      "action": "Set hitl_approval.enabled: true (non_interactive: deny) and register write/external-mutation tools in hitl_approval.tools before production exposure."
     },
     {
       "title": "Turn on per-run token_budget and external gateway quotas",
@@ -200,6 +174,12 @@
     }
   ],
   "dismissed": [
+    {
+      "rule_id": "R05",
+      "location": "config.example.yaml:1852 & backend/packages/harness/deerflow/sandbox/tools.py:3132-3134",
+      "status": "Verified Safe",
+      "reason": "LocalSandboxProvider explicitly disables host bash execution (LOCAL_HOST_BASH_DISABLED_MESSAGE in sandbox/security.py:6 and sandbox/tools.py:3133-3134) and scopes virtual file mounts per thread; container/MicroVM providers remain opt-in when bash is required."
+    },
     {
       "rule_id": "R13",
       "location": "backend/app/gateway/coordinator_agent.py:146",

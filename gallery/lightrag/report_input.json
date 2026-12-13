@@ -55,23 +55,23 @@
       "severity": "P0",
       "title": "Single-workspace server architecture lacks per-tenant / per-user ACL retrieval filtering",
       "file": "lightrag/api/lightrag_server.py",
-      "line": 1842,
-      "impact": "lightrag-server instantiates a single LightRAG(workspace=args.workspace) per process. Although storage backends (pgvector, Qdrant, Milvus) filter by that static workspace, HTTP /query endpoints carry no authenticated tenant_id/ACL filter (multi-workspace server isolation remains an open design RFC #3631 / #2904). Deploying one shared server across multiple enterprise tenants leaks all indexed documents and graph entities across users.",
-      "verification_note": "Verified on upstream/main (ff0190dc). PGVectorStorage.query (postgres_impl.py:5770) and QdrantVectorDBStorage.query (qdrant_impl.py:949) filter by self.workspace (process-static) and optional caller-supplied doc_ids rather than authenticated tenant claims.",
-      "fix_summary": "Run one isolated lightrag-server instance/workspace per tenant behind an authenticating API gateway, or enforce server-derived allowed doc_ids/tenant ACLs before invoking aquery_llm().",
+      "line": 2684,
+      "impact": "lightrag-server instantiates a single LightRAG(workspace=args.workspace) per process (lightrag_server.py:2681-2684). Although storage backends (pgvector, Qdrant, Milvus) filter by that static workspace, HTTP /query endpoints carry no authenticated tenant_id/ACL filter (multi-workspace server isolation remains an open design RFC #3631 / #2904; doc_ids in base.py:217-230 is a naive-mode-only relevance filter rejected in default mix mode at operate.py:5389). Deploying one shared server across multiple enterprise tenants leaks all indexed documents and graph entities across users.",
+      "verification_note": "Verified on upstream/main (ff0190dc). PGVectorStorage.query (postgres_impl.py:5770) and QdrantVectorDBStorage.query (qdrant_impl.py:949) filter by process-static self.workspace; operate.py:5389 raises QueryDocFilterError if doc_ids is passed outside mode='naive', so workspaces remain the sole multi-tenant isolation boundary.",
+      "fix_summary": "Route authenticated tenants to isolated per-tenant lightrag-server instances/workspaces at the API gateway (or restrict to naive mode if applying server-derived doc_ids scoping).",
       "before_code": "# Single process-wide LightRAG instance shared by all callers\nrag = LightRAG(working_dir=args.working_dir, workspace=args.workspace)",
-      "after_code": "# Resolve authenticated tenant workspace + server-enforced ACL doc_ids at gateway\ntenant_rag = tenant_registry.get(auth.tenant_id)\nparam.doc_ids = acl_service.allowed_doc_ids(auth.user_id, auth.tenant_id)\nresult = await tenant_rag.aquery_llm(req.query, param=param)",
+      "after_code": "# Route authenticated tenant claims to an isolated workspace/instance at the API gateway\ntenant_rag = tenant_registry.get_or_create(workspace=auth.tenant_id)\nresult = await tenant_rag.aquery_llm(req.query, param=param)",
       "code_snippet": {
-        "start_line": 1839,
-        "hit_line": 1842,
+        "start_line": 2681,
+        "hit_line": 2684,
         "lines": [
-          "",
-          "    app.add_middleware(",
-          "        StartupErrorMiddleware,",
-          "        workspace=args.workspace,",
-          "        vector_storage=args.vector_storage,",
-          "    )",
-          ""
+          "        rag = LightRAG(",
+          "            **({\"chunking_func\": selected_chunker} if selected_chunker else {}),",
+          "            working_dir=args.working_dir,",
+          "            workspace=args.workspace,",
+          "            llm_model_func=create_llm_model_func(args.llm_binding),",
+          "            llm_model_name=args.llm_model,",
+          "            llm_model_max_async=args.max_async,"
         ]
       }
     },
@@ -158,8 +158,8 @@
     {
       "title": "Enforce tenant isolation and disable open guest-mode auth",
       "rule_id": "R01",
-      "location": "lightrag/api/lightrag_server.py:1842",
-      "action": "Isolate workspaces per tenant (or enforce server-derived ACL doc_ids) and configure TOKEN_SECRET + AUTH_ACCOUNTS / LIGHTRAG_API_KEY before network exposure."
+      "location": "lightrag/api/lightrag_server.py:2684",
+      "action": "Isolate dedicated LightRAG workspaces/instances per authenticated tenant behind an API gateway and configure TOKEN_SECRET + AUTH_ACCOUNTS / LIGHTRAG_API_KEY before network exposure."
     },
     {
       "title": "Migrate default JSON/NetworkX storage to external database backends",

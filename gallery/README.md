@@ -2,20 +2,20 @@
 
 Every report in this gallery was generated using the full `rag-agent-preflight` Two-Stage + Stage-3 pipeline (`prescan.py` -> manual line-by-line Stage-2 cross-file review -> `render_report.py`) against an exact `upstream/main` commit SHA.
 
-> **Scope & framing**: These reports compare **Default OSS Single-Tenant Setup vs. Multi-Tenant Enterprise Production Readiness**. Open-source frameworks intentionally optimize for zero-friction local onboarding (e.g., in-memory checkpointers, local sandboxes, open dev auth). Flagging those defaults highlights the configuration checklist required before exposing a deployment to multi-tenant enterprise traffic — not framework "vulnerabilities". Every genuine upstream bug discovered during auditing was responsibly reported as an upstream PR rather than left unpatched.
+> **Scope & framing**: These reports compare **Default OSS Single-Tenant Setup vs. Multi-Tenant Enterprise Production Readiness**. Open-source frameworks intentionally optimize for zero-friction local onboarding (e.g., single-node SQLite/JSON stores, open dev auth, opt-in HITL approval). Flagging those defaults highlights the configuration checklist required before exposing a deployment to multi-tenant enterprise traffic — not framework "vulnerabilities". Genuine runtime bugs surfaced during auditing were reported upstream via PRs ([HKUDS/LightRAG#5196](https://github.com/HKUDS/LightRAG/pull/5196), [agentscope-ai/agentscope#4743](https://github.com/agentscope-ai/agentscope/pull/4743)).
 
 ## Benchmark Summary
 
 | Repository | Locked `upstream/main` SHA | Production Files | Verdict (Default Setup) | Verified Gaps | Dismissed / Verified Safe | Offline Report & Input |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | [HKUDS/LightRAG](https://github.com/HKUDS/LightRAG) | `ff0190dc` | 450 | `BLOCK` | 1 P0 · 3 P1 | 7 | [report.html](lightrag/report.html) · [report_input.json](lightrag/report_input.json) |
-| [bytedance/deer-flow](https://github.com/bytedance/deer-flow) | `037bbdc1` | 1,827 | `CONDITIONAL` | 0 P0 · 4 P1 · 1 Info | 11 | [report.html](deer-flow/report.html) · [report_input.json](deer-flow/report_input.json) |
+| [bytedance/deer-flow](https://github.com/bytedance/deer-flow) | `037bbdc1` | 1,827 | `CONDITIONAL` | 0 P0 · 3 P1 · 1 Info | 12 | [report.html](deer-flow/report.html) · [report_input.json](deer-flow/report_input.json) |
 | [agentscope-ai/agentscope](https://github.com/agentscope-ai/agentscope) | `64e1ac65` | 744 | `BLOCK` | 2 P0 · 2 P1 · 1 Info | 6 | [report.html](agentscope/report.html) · [report_input.json](agentscope/report_input.json) |
 
 ## Key Takeaways Across All 3 Repositories
 
-1. **Why Stage-2 semantic verification matters**: Across 3,021 scanned production files, 24 static candidates were explicitly verified safe and dismissed (hardcoded SQL migrations, double-quoted identifiers, bound `?`/`$1` parameters, built-in empty-retrieval refusal gates, regex `.search()` false hits, and properly cancelled SSE consumers).
-2. **Most common enterprise go-live gaps**: Multi-tenant identity/ACL enforcement (R01), opt-in HITL tool approval and isolated sandboxes (R05/R06), replacing single-node memory/file backends with PostgreSQL/Redis (R13/R14), and enforcing cluster-wide per-tenant LLM spend circuit breakers at an AI gateway (R11).
+1. **Why Stage-2 semantic verification matters**: Across 3,021 scanned production files, 25 static candidates were explicitly verified safe and dismissed (hardcoded SQL migrations, double-quoted identifiers, bound `?`/`$1` parameters, built-in empty-retrieval refusal gates, `LocalSandboxProvider` host-bash disabled guards, regex `.search()` false hits, and properly cancelled SSE consumers).
+2. **Most common enterprise go-live gaps**: Multi-tenant identity/ACL enforcement (R01), opt-in HITL tool approval and stdio MCP allowlists (R06), replacing single-node SQLite/JSON/local backends with shared PostgreSQL/Redis (R13/R14), and enforcing cluster-wide per-tenant LLM spend circuit breakers at an AI gateway (R11).
 
 ## Upstream Bug Fixes Submitted During Auditing
 

@@ -59,7 +59,7 @@ python -B skills/rag-agent-preflight/scripts/render_report.py ~/.rag-agent-prefl
 
 ## Verified OSS Benchmark Gallery
 
-See [`gallery/`](gallery/README.md) for 3 line-by-line verified **Default OSS Setup vs. Enterprise Production Gap** reports locked to `upstream/main` SHAs (`HKUDS/LightRAG`, `bytedance/deer-flow`, `agentscope-ai/agentscope` — 3,021 production files scanned, 24 static candidates verified safe/dismissed, plus 2 upstream bug-fix PRs submitted: [LightRAG #5196](https://github.com/HKUDS/LightRAG/pull/5196) and [AgentScope #4743](https://github.com/agentscope-ai/agentscope/pull/4743)).
+See [`gallery/`](gallery/README.md) for 3 line-by-line verified **Default OSS Setup vs. Enterprise Production Gap** reports locked to `upstream/main` SHAs (`HKUDS/LightRAG`, `bytedance/deer-flow`, `agentscope-ai/agentscope` — 3,021 production files scanned, 25 static candidates verified safe/dismissed, plus 2 upstream bug-fix PRs submitted: [LightRAG #5196](https://github.com/HKUDS/LightRAG/pull/5196) and [AgentScope #4743](https://github.com/agentscope-ai/agentscope/pull/4743)).
 
 ## Scope & Intentional Non-Goals
 
