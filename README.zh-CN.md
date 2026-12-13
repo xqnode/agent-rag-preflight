@@ -1,0 +1,52 @@
+# rag-agent-preflight
+
+[English](README.md) | 简体中文
+
+**面向生产级 RAG 与 AI Agent 仓库的上线准入体检 Skill**（触发命令：`/preflight`）。
+
+> **纯本地零上传承诺**：仅依赖 Python 标准库、零第三方包、零 API Key、零网络请求、无网页源码上传。你的业务代码不会离开本机，目标仓库保持绝对只读。
+
+## 为什么不用裸 Linter 或直接让模型盲审？
+
+纯静态 LLM 扫描器在真实大仓里极易产生灾难级误报（把 LangChain `lc_secrets` 环境变量映射当泄露密钥、把参数化 SQL `IN ({placeholders})` 当 SQL 注入、把纯 CPU 分词循环当 Agent 死循环）；而直接用通用 Prompt 让模型裸审容易口径漂移、在大仓漏扫关键目录。
+
+`rag-agent-preflight` 采用 **两段式架构（Two-Stage）**：
+
+1. **Stage 1 · 零依赖本地预扫（`prescan.py`）**：按顶层目录轮询分配扫描配额（杜绝 `backend/` 饥饿截断 `frontend/`），默认排除 `tests/` 与 `examples/`，输出 10 条高置信 Python AST/密钥脱敏规则（**Tier A**）与 6 类跨文件候选调用点（**Tier B**）。
+2. **Stage 2 · 宿主 Agent 强制语义复核（`SKILL.md`）**：由 Claude Code、Codex CLI、Cursor 或 Antigravity 回读上下游调用链、RLS 权限策略、审批中间件与沙箱边界，彻底排除误报后再给出上线准入裁决。
+
+## 覆盖范围（4 大生产雷区 · 16 条规则）
+
+| 生产雷区 | Tier A（高置信确定性 AST / 脱敏规则） | Tier B（候选锚点 → 宿主语义复核） |
+| :--- | :--- | :--- |
+| **1. RAG 幻觉溯源与跨租户 ACL** | `R03` 整文件未切分直入向量库 | `R01` 向量检索租户过滤/RLS · `R02` 空检索拒答与来源引用 |
+| **2. NL2SQL / Tool 写库安全** | `R04` 非参数化 SQL 拼接 · `R05` 工具模块裸 `eval`/`exec`/`shell=True` · `R07` 真实硬编码凭据 | `R06` 写操作 Tool 人工确认（HITL）与幂等键 |
+| **3. 成本、缓存击穿与循环熔断** | `R08` System Prompt 头部含动态时间/UUID 击穿前缀缓存 · `R09` 含 LLM/Tool 调用的无界 `while True` · `R10` 缺 `recursion_limit` · `R12` 裸 `json.loads` / 静默 `except: pass` | `R11` LLM 调用点与应用/网关预算熔断 |
+| **4. 长任务恢复与 SSE 容灾** | `R13` `StateGraph.compile()` 缺持久化 Checkpointer 或生产误用 `MemorySaver` · `R14` Web 进程内全局可变会话状态 | `R15` SSE 断连上游止损与流式撤权 · `R16` 外调 HTTP 缺超时 |
+
+## 快速安装与试跑
+
+通过 [Agent Skills CLI](https://skills.sh) 一键安装（支持 Claude Code、Codex、Cursor、Antigravity）：
+
+```bash
+npx skills add xqnode/rag-agent-preflight -g
+```
+
+也可直接用本机 Python 3.10+ 运行 Stage 1 预扫（无需安装任何依赖）：
+
+```bash
+python skills/rag-agent-preflight/scripts/prescan.py /path/to/your-rag-or-agent-repo --pretty
+```
+
+使用内置正反例夹具一键验真（正例 100% 召回、反例 0% Tier A 误报）：
+
+```bash
+python skills/rag-agent-preflight/scripts/prescan.py fixtures/vulnerable-rag-agent --pretty
+python skills/rag-agent-preflight/scripts/prescan.py fixtures/safe-anti-fp-patterns --pretty
+```
+
+## 开源边界与许可协议
+
+- 仅做 Python AST 解析（JS/TS 仅提供轻量候选路径提示），不做重型多语言解析器，也不编造静态美元账单。
+- 代码脚本（`skills/*/scripts/`、`tests/`、`scripts/`）采用 [MIT License](LICENSE)；规则与手册（`skills/*/SKILL.md`、`skills/*/references/`）采用 [CC BY 4.0](LICENSE-DOCS)。
+- 延伸技术资料：[AI 工程教程与体系目录（青戈AI小栈）](https://ai.codenice.cn/tutorials?utm_source=github&utm_medium=preflight&utm_campaign=rag_agent_preflight)。
