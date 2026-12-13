@@ -37,8 +37,9 @@ python -B <SKILL_DIR>/scripts/prescan.py <TARGET_REPO> --save --pretty
 
 The script balances discovery round-robin across top-level directories, skips `tests/` and
 `examples/` by default, isolates file parse errors in `scan_stats.parse_errors`, and writes a
-redacted JSON bundle to `~/.rag-agent-preflight/<project>/prescan.json`. If any rule sets
-`"truncated": true`, re-run with `--max-per-rule 0` when full enumeration is required.
+redacted JSON bundle to `~/.rag-agent-preflight/<project>/prescan.json`. If `scan_stats.truncated`
+is `true`, raise `--max-files` or scan a specific subdirectory; if a rule sets `"truncated": true`,
+re-run with `--max-per-rule 0` when full enumeration is required.
 
 ### Stage 2: Cross-File Semantic Verification
 

@@ -11,6 +11,7 @@ from ast_helpers import (
     VECTOR_OBJ_TOKENS,
     call_name,
     collect_imports,
+    full_attr_chain,
     has_volatile,
     is_dynamic_sql,
     is_empty_mutable,
@@ -54,7 +55,7 @@ STEP_GUARD_TOKENS = (
 STATE_VAR_TOKENS = (
     "session sessions chat_history conversations user_memory agent_memory user_cache".split()
 )
-GRAPH_RECEIVER_TOKENS = ("graph", "workflow", "agent", "chain", "runnable", "compiled")
+GRAPH_RECEIVER_TOKENS = ("graph", "workflow", "agent", "compiled")
 JSON_SAFE_EXCS = frozenset({"Exception", "BaseException", "ValueError", "JSONDecodeError"})
 
 
@@ -161,16 +162,15 @@ def _check_graph_compile(node: ast.Call, scope: _Scope, ctx: _ModuleCtx) -> None
 
 def _check_graph_limits(node: ast.Call, resolved: str, scope: _Scope, ctx: _ModuleCtx) -> None:
     if resolved.endswith("AgentExecutor"):
-        if not any(
-            kw.arg in {"max_iterations", "max_execution_time", None} for kw in node.keywords
-        ):
-            _add(ctx, "R10", node.lineno, "AgentExecutor missing max_iterations guard")
+        mi = next((kw for kw in node.keywords if kw.arg == "max_iterations"), None)
+        if mi is not None and isinstance(mi.value, ast.Constant) and mi.value.value is None:
+            _add(ctx, "R10", node.lineno, "AgentExecutor explicitly disables max_iterations=None")
         return
     if not (
         isinstance(node.func, ast.Attribute) and node.func.attr in {"invoke", "ainvoke", "astream"}
     ):
         return
-    recv = node.func.value.id if isinstance(node.func.value, ast.Name) else ""
+    recv = full_attr_chain(node.func.value).rsplit(".", 1)[-1]
     if not (recv in scope.compiled_graphs or any(t in recv.lower() for t in GRAPH_RECEIVER_TOKENS)):
         return
     if any(kw.arg is None for kw in node.keywords):
@@ -179,6 +179,7 @@ def _check_graph_limits(node: ast.Call, resolved: str, scope: _Scope, ctx: _Modu
     cfg = cfg_kw.value if cfg_kw is not None else (node.args[1] if len(node.args) >= 2 else None)
     lacks = cfg is None or (
         isinstance(cfg, ast.Dict)
+        and None not in cfg.keys
         and "recursion_limit" not in {k.value for k in cfg.keys if isinstance(k, ast.Constant)}
     )
     if lacks:

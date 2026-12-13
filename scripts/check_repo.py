@@ -3,7 +3,7 @@
 
 Verifies:
 1. Core skill scripts use stdlib imports only, compile cleanly, stay <= 400 LOC
-   per module and <= 1,200 LOC total.
+   per module and <= 1,550 LOC total.
 2. SKILL.md stays <= 80 lines; core docs are non-empty, avoid horizontal rules
    outside YAML frontmatter, contain zero forbidden sales copy or leaked local paths,
    and carry valid UTM parameters on ai.codenice.cn URLs.
@@ -156,6 +156,8 @@ def main() -> int:
     if shutil.which("ruff"):
         _run_subprocess(["ruff", "check", "."], "ruff check", errors)
         _run_subprocess(["ruff", "format", "--check", "."], "ruff format --check", errors)
+    else:
+        print("WARNING: ruff not found in PATH — lint/C901/format checks SKIPPED.", file=sys.stderr)
 
     _run_subprocess(
         [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"],

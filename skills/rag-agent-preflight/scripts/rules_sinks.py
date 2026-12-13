@@ -40,10 +40,11 @@ SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
             re.IGNORECASE,
         ),
     ),
+    ("private_key_block", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
 ]
 REDACT_TOKEN_RE = re.compile(
-    r"(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|LTAI[A-Za-z0-9]{12,}|"
-    r"AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{24,}|github_pat_[A-Za-z0-9_]{24,})"
+    r"(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|LTAI[A-Za-z0-9]{12,}|AKIA[0-9A-Z]{16}|"
+    r"ghp_[A-Za-z0-9]{24,}|github_pat_[A-Za-z0-9_]{24,}|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----)"
 )
 REDACT_DB_PASS_RE = re.compile(
     r"((?:postgres(?:ql)?|mysql|mongodb|redis)(?:\+[A-Za-z0-9_-]+)?://[^:\s\"'<>]*:)([^@\s\"'<>{}]{4,})(@)",
@@ -126,23 +127,22 @@ def scan_secrets_r07(text: str, rel_path: str) -> list[dict[str, Any]]:
         stripped = line.strip()
         if not stripped or stripped.startswith(("#", "//", "/*", "*")):
             continue
-        found_on_line = False
         for kind, pattern in SECRET_PATTERNS:
-            for match in pattern.finditer(line):
-                captured = match.group(1) if match.lastindex else ""
-                if _is_ignored_secret(kind, captured):
+            matched = False
+            for m in pattern.finditer(line):
+                if _is_ignored_secret(kind, m.group(1) if m.lastindex else ""):
                     continue
                 hits.append(
                     {
                         "file": rel_path,
                         "line": lineno,
                         "kind": kind,
-                        "note": "Suspected hardcoded credential (redacted; raw value never echoed)",
+                        "note": "Suspected credential (redacted)",
                     }
                 )
-                found_on_line = True
+                matched = True
                 break
-            if found_on_line:
+            if matched:
                 break
     return hits
 

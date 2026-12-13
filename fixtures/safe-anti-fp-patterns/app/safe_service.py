@@ -86,10 +86,19 @@ def build_cache_friendly_messages(user_query: str) -> list[dict]:
     ]
 
 
-def run_persistent_graph(postgres_saver, state: dict) -> dict:
-    """Persistent checkpointer + explicit recursion_limit (must NOT fire R10 or R13)."""
+def run_persistent_graph(postgres_saver, state: dict, base_cfg: dict) -> dict:
+    """Persistent checkpointer + recursion_limit + dict-unpack config (must NOT fire R10/R13)."""
     graph = StateGraph(dict).compile(checkpointer=postgres_saver)
+    graph.invoke(state, config={**base_cfg, "configurable": {"thread_id": "t1"}})
     return graph.invoke(state, config={"recursion_limit": 25})
+
+
+def safe_lcel_and_static_sql(chain, db, row_id: str, ids: list[str], agent_executor_cls) -> list:
+    """LCEL chain.invoke, AgentExecutor default cap, and static SQL concat (must NOT fire R04/R10)."""
+    chain.invoke({"question": "hi"})
+    agent_executor_cls(agent=None, tools=[])
+    db.execute("SELECT id FROM orders " + "WHERE id = ?", (row_id,))
+    return db.execute("SELECT id FROM orders WHERE id IN (%s)" % ",".join("?" * len(ids)), ids).fetchall()
 
 
 def call_partner_with_timeout(payload: dict) -> int:

@@ -254,17 +254,13 @@ def default_save_path(project_name: str) -> Path:
 
 
 def _build_arg_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
-        description="Stage-1 deterministic prescan for rag-agent-preflight."
-    )
+    p = argparse.ArgumentParser(description="Stage-1 deterministic prescan.")
     p.add_argument("target", nargs="?", default=".", help="Target repo directory (read-only).")
-    p.add_argument("--save", action="store_true", help="Save JSON under ~/.rag-agent-preflight/.")
-    p.add_argument("--out", help="Explicit output JSON path (must lie outside target repo).")
+    p.add_argument("--save", action="store_true", help="Save under ~/.rag-agent-preflight/.")
+    p.add_argument("--out", help="Explicit output JSON path (outside target repo).")
     p.add_argument("--pretty", action="store_true", help="Pretty-print JSON output.")
-    p.add_argument("--max-files", type=int, default=2000, help="Max production files to scan.")
-    p.add_argument(
-        "--max-per-rule", type=int, default=DEFAULT_MAX_PER_RULE, help="Cap per rule (0=all)."
-    )
+    p.add_argument("--max-files", type=int, default=2000, help="Max production files.")
+    p.add_argument("--max-per-rule", type=int, default=DEFAULT_MAX_PER_RULE, help="Cap (0=all).")
     p.add_argument("--include-tests", action="store_true", help="Include test/example dirs.")
     return p
 
@@ -277,20 +273,11 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_arg_parser().parse_args(argv)
     target = Path(args.target).expanduser().resolve()
     if not target.is_dir():
-        print(
-            json.dumps(
-                redact_obj({"error": f"Target directory does not exist: {target}"}),
-                ensure_ascii=False,
-            )
-        )
+        msg = redact_obj({"error": f"Target directory does not exist: {target}"})
+        print(json.dumps(msg, ensure_ascii=False))
         return 1
 
-    bundle = build_prescan_bundle(
-        target,
-        max_files=args.max_files,
-        include_tests=args.include_tests,
-        max_per_rule=args.max_per_rule,
-    )
+    bundle = build_prescan_bundle(target, args.max_files, args.include_tests, args.max_per_rule)
     out_path = (
         Path(args.out).expanduser().resolve()
         if args.out
@@ -298,8 +285,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     if out_path is not None:
         if is_inside_directory(out_path, target):
-            err = {"error": "Refusing to write prescan output inside target repository."}
-            print(json.dumps(err, ensure_ascii=False))
+            print(
+                json.dumps({"error": "Refusing to write inside target repo."}, ensure_ascii=False)
+            )
             return 2
         _atomic_write_text(out_path, json.dumps(bundle, ensure_ascii=False, indent=2) + "\n")
         bundle["saved_to"] = redact_obj(str(out_path))

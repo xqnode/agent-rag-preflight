@@ -64,8 +64,9 @@ cursor.execute("SELECT id, total FROM orders WHERE customer = ? LIMIT 100", (cus
 ## Zone 3: LLM Cost Control, Prompt Cache & Loop Fuses
 
 ### R08 (Tier A) — Prompt Cache Prefix Busting
-- **Verify**: Check whether volatile values (`datetime.now()`, `uuid4()`, per-request IDs) sit at
-  the start of the `system` prompt, invalidating OpenAI/Anthropic prefix caching on every turn.
+- **Verify**: Check whether volatile values (`datetime.now()`, `uuid4()`, per-request IDs) are
+  interpolated anywhere inside the `system` prompt (invalidating OpenAI/Anthropic prefix caching
+  for all tokens and turns that follow; the earlier the position, the higher the cache waste).
 - **Bad vs Good**:
 ```python
 # Bad: timestamp at byte 0 busts prefix cache every second
@@ -83,9 +84,10 @@ messages = [
   turn, or token budget ceiling. Pure CPU text loops and `CancelledError`-guarded sleep daemons are
   safe and excluded.
 
-### R10 (Tier A) — Missing `recursion_limit` / `max_iterations`
-- **Verify**: Confirm LangGraph `.invoke`/`.ainvoke`/`.astream` or `AgentExecutor` receives a
-  bounded `recursion_limit` / `max_iterations` either directly or via a shared runner helper.
+### R10 (Tier A) — Missing `recursion_limit` / Disabled `max_iterations`
+- **Verify**: Confirm LangGraph `.invoke`/`.ainvoke`/`.astream` passes a bounded `recursion_limit`
+  (either directly or via a shared runner helper) and `AgentExecutor` does not disable its default
+  cap with `max_iterations=None`.
 
 ### R11 (Tier B) — LLM Budget Circuit Breaker
 - **Verify**: Check for per-request / per-tenant token or dollar budget enforcement either in app

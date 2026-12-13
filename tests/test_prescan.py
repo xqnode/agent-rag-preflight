@@ -138,6 +138,27 @@ class TestPreflightPrescan(unittest.TestCase):
             parsed = json.loads(buf.getvalue())
             self.assertGreaterEqual(parsed["scan_stats"]["skipped_sensitive_files"], 4)
 
+            # Cross-platform unconditional target-repo write refusal (--out inside repo & bad dir)
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc_inside = prescan.main([str(target), "--out", str(target / "leak.json")])
+            self.assertEqual(rc_inside, 2)
+            self.assertFalse((target / "leak.json").exists())
+
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc_missing = prescan.main([str(Path(tmp) / "no-such-dir")])
+            self.assertEqual(rc_missing, 1)
+
+            # --save writes outside target into mocked HOME/.rag-agent-preflight/
+            fake_home = Path(tmp) / "fake_home"
+            fake_home.mkdir()
+            buf = io.StringIO()
+            with mock.patch.object(Path, "home", return_value=fake_home), redirect_stdout(buf):
+                rc_save = prescan.main([str(target), "--save"])
+            self.assertEqual(rc_save, 0)
+            self.assertTrue((fake_home / ".rag-agent-preflight" / "repo" / "prescan.json").exists())
+
             # P0-01: Extended-length Windows path alias (\\?\) must still be blocked.
             if os.name == "nt":
                 ext_alias = Path(f"\\\\?\\{target.resolve()}") / "leak.json"
@@ -196,16 +217,31 @@ class TestPreflightPrescan(unittest.TestCase):
         )
         self.assertEqual(len(_tier_a(loop_cases)["R09"]), 2)
 
-        # P1-03: R10 per-call check, config without recursion_limit, and non-graph llm.invoke.
+        # P1-03 + Claude P1-1..4: R10 LCEL chain/AgentExecutor default/{**base} vs self.graph/None.
         r10_code = (
             "from langgraph.graph import StateGraph\n"
-            "def f(graph, llm, tid):\n"
-            "    graph.invoke({'a': 1}, config={'recursion_limit': 3})\n"
-            "    graph.invoke({'a': 2})\n"
-            "    graph.invoke({'a': 3}, config={'configurable': {'thread_id': tid}})\n"
-            "    llm.invoke('hello')\n"
+            "from langchain.agents import AgentExecutor\n"
+            "class Svc:\n"
+            "    def f(self, graph, chain, llm, tid, base):\n"
+            "        chain.invoke({'q': 1})\n"
+            "        AgentExecutor(agent=None, tools=[])\n"
+            "        AgentExecutor(agent=None, tools=[], max_iterations=None)\n"
+            "        graph.invoke({'a': 1}, config={'recursion_limit': 3})\n"
+            "        graph.invoke({'a': 1}, config={**base, 'configurable': {'thread_id': tid}})\n"
+            "        graph.invoke({'a': 2})\n"
+            "        graph.invoke({'a': 3}, config={'configurable': {'thread_id': tid}})\n"
+            "        self.graph.invoke({'a': 4})\n"
+            "        llm.invoke('hello')\n"
         )
-        self.assertEqual(len(_tier_a(r10_code)["R10"]), 2)
+        self.assertEqual(len(_tier_a(r10_code)["R10"]), 4)
+
+        # Claude P1-5: Pure constant SQL literal concat & % placeholder must NOT fire R04.
+        static_sql = (
+            "def f(db, x, ids):\n"
+            "    db.execute('SELECT a FROM t ' + 'WHERE id=?', (x,))\n"
+            "    db.execute('SELECT a FROM t WHERE id IN (%s)' % ','.join('?' * len(ids)), ids)\n"
+        )
+        self.assertEqual(len(_tier_a(static_sql)["R04"]), 0)
 
         # P1-05: R05 alias/@function_tool, R08 AnnAssign/reassign, R12 except, R13/R14 variants.
         p105_code = (
@@ -252,17 +288,19 @@ class TestPreflightPrescan(unittest.TestCase):
         )
         self.assertLess(time.perf_counter() - t0, 0.2)
 
-        # P1-04: AnnAssign, $ in password, multi-pair line, sk- inside lc_secrets.
+        # P1-04 + Claude P1-7: AnnAssign, $, multi-pair, sk- in lc_secrets, and inline PEM key.
         s_code = (
             "api_key: str = 'my_super_s$cret_val_1'\n"
             "db = 'postgresql://u:pa$sw0rd123@127.0.0.1/db'\n"
             "d = {'api_key': 'ENV_VAR_NAME', 'password': 'real_hardcoded_pass_99'}\n"
+            "pem = '-----BEGIN RSA PRIVATE KEY-----\\nMIIE...'\n"
             "class X:\n"
             "    @property\n"
             "    def lc_secrets(self):\n"
             "        return {'k': 'sk-real-leak-inside-lc-secrets-1234567890'}\n"
         )
-        self.assertEqual(len(rules_sinks.scan_secrets_r07(s_code, "s.py")), 4)
+        self.assertEqual(len(rules_sinks.scan_secrets_r07(s_code, "s.py")), 5)
+        self.assertNotIn("BEGIN RSA PRIVATE KEY", rules_sinks.redact_text(s_code))
 
         # P1-06/07/08: Scope isolation, high-signal vector methods, class R11, R16 timeout=None.
         b_code = (

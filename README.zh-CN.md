@@ -21,7 +21,7 @@
 | :--- | :--- | :--- |
 | **1. RAG 幻觉溯源与跨租户 ACL** | `R03` 整文件未切分直入向量库 | `R01` 向量检索租户过滤/RLS · `R02` 空检索拒答与来源引用 |
 | **2. NL2SQL / Tool 写库安全** | `R04` 非参数化 SQL 拼接 · `R05` 工具模块裸 `eval`/`exec`/`shell=True` · `R07` 真实硬编码凭据 | `R06` 写操作 Tool 人工确认（HITL）与幂等键 |
-| **3. 成本、缓存击穿与循环熔断** | `R08` System Prompt 头部含动态时间/UUID 击穿前缀缓存 · `R09` 含 LLM/Tool 调用的无界 `while True` · `R10` 缺 `recursion_limit` · `R12` 裸 `json.loads` / 静默 `except: pass` | `R11` LLM 调用点与应用/网关预算熔断 |
+| **3. 成本、缓存击穿与循环熔断** | `R08` System Prompt 含动态时间/UUID 击穿前缀缓存（越靠前损耗越大） · `R09` 含 LLM/Tool 调用的无界 `while True` · `R10` 缺 `recursion_limit` 或显式禁用 `max_iterations=None` · `R12` 裸 `json.loads` / 静默 `except: pass` | `R11` LLM 调用点与应用/网关预算熔断 |
 | **4. 长任务恢复与 SSE 容灾** | `R13` `StateGraph.compile()` 缺持久化 Checkpointer 或生产误用 `MemorySaver` · `R14` Web 进程内全局可变会话状态 | `R15` SSE 断连上游止损与流式撤权 · `R16` 外调 HTTP 缺超时 |
 
 ## 快速安装与试跑

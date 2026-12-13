@@ -151,6 +151,13 @@ def is_dynamic_sql(expr: ast.AST, tainted: set[str]) -> bool:
         )
         return bool(SQL_CLAUSE_RE.search(text))
     if isinstance(expr, ast.BinOp) and isinstance(expr.op, (ast.Add, ast.Mod)):
+        has_dynamic = any(
+            not isinstance(n, (ast.Constant, ast.BinOp, ast.operator)) for n in ast.walk(expr)
+        )
+        if not has_dynamic:
+            return False
+        if isinstance(expr.op, ast.Mod) and is_placeholder_builder(expr.right):
+            return False
         return any(SQL_CLAUSE_RE.search(lit) for lit in str_constants(expr))
     is_fmt = isinstance(expr, ast.Call) and isinstance(expr.func, ast.Attribute)
     if is_fmt and expr.func.attr == "format":
