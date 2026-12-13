@@ -12,10 +12,11 @@ import re
 from typing import Any
 
 from ast_helpers import (
-    VECTOR_OBJ_TOKENS,
     call_name,
+    compiled_regex_names,
     full_attr_chain,
     has_finally_close_guard,
+    is_vector_receiver,
     walk_local,
     with_managed_call_ids,
 )
@@ -79,12 +80,9 @@ WRITE_SQL_RE = re.compile(
     re.IGNORECASE,
 )
 HITL_GUARD_TOKENS = "interrupt confirm approve approval human_in_the_loop idempotency".split()
-LLM_CALL_SUFFIXES = (
-    "completions.create",
-    "responses.create",
-    "messages.create",
-    "litellm.completion",
-    "litellm.acompletion",
+LLM_CALL_SUFFIXES = tuple(
+    "completions.create responses.create messages.create "
+    "litellm.completion litellm.acompletion".split()
 )
 LLM_CTOR_NAMES = frozenset({"ChatOpenAI", "ChatAnthropic", "ChatGoogleGenerativeAI"})
 MAX_TOKEN_KWARGS = frozenset({"max_tokens", "max_completion_tokens", "max_output_tokens"})
@@ -95,12 +93,8 @@ RAW_HTTP_CALLS = frozenset(
 )
 HTTP_STREAM_METHODS = frozenset("get post put delete patch request send".split())
 HTTP_CLIENT_HINTS = ("requests", "httpx", "session", "client", "http")
-SERVER_STREAM_SUFFIXES = (
-    "StreamingResponse",
-    "EventSourceResponse",
-    "StreamResponse",
-    ".astream_events",
-    ".astream",
+SERVER_STREAM_SUFFIXES = tuple(
+    "StreamingResponse EventSourceResponse StreamResponse .astream_events .astream".split()
 )
 
 
@@ -297,13 +291,13 @@ def _inspect_call_sinks(
     rel: str,
     guards: tuple[bool, bool, set[int]],
     sinks: dict[str, list[dict[str, Any]]],
+    regex_names: set[str],
 ) -> None:
     cname, chain = call_name(node), full_attr_chain(node.func)
     attr = node.func.attr if isinstance(node.func, ast.Attribute) else ""
-    recv = full_attr_chain(node.func.value).lower() if isinstance(node.func, ast.Attribute) else ""
+    recv = full_attr_chain(node.func.value) if isinstance(node.func, ast.Attribute) else ""
     if attr in HIGH_SIGNAL_VECTOR_METHODS or (
-        attr in GENERIC_VECTOR_METHODS
-        and ("retriever" in recv or any(tok in recv for tok in VECTOR_OBJ_TOKENS))
+        attr in GENERIC_VECTOR_METHODS and is_vector_receiver(recv, regex_names)
     ):
         _emit(
             sinks,
@@ -347,6 +341,7 @@ def analyze_python_tier_b_sinks(tree: ast.Module, rel_path: str) -> dict[str, li
     funcs.sort(key=lambda fn: (getattr(fn, "end_lineno", fn.lineno) or fn.lineno) - fn.lineno)
 
     seen_calls: set[int] = set()
+    regex_names = compiled_regex_names(tree)
     for fn in funcs:
         _inspect_fn_sinks(fn, rel_path, sinks)
         guards = (
@@ -357,14 +352,14 @@ def analyze_python_tier_b_sinks(tree: ast.Module, rel_path: str) -> dict[str, li
         for sub in walk_local(fn):
             if isinstance(sub, ast.Call) and id(sub) not in seen_calls:
                 seen_calls.add(id(sub))
-                _inspect_call_sinks(sub, rel_path, guards, sinks)
+                _inspect_call_sinks(sub, rel_path, guards, sinks, regex_names)
 
     # Catch module-level and class-body executable calls not inside any function.
     mod_guards = (False, has_finally_close_guard(tree), with_managed_call_ids(tree))
     for sub in ast.walk(tree):
         if isinstance(sub, ast.Call) and id(sub) not in seen_calls:
             seen_calls.add(id(sub))
-            _inspect_call_sinks(sub, rel_path, mod_guards, sinks)
+            _inspect_call_sinks(sub, rel_path, mod_guards, sinks, regex_names)
     return sinks
 
 

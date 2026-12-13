@@ -15,18 +15,16 @@ SCOPE_BOUNDARIES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lam
 VECTOR_OBJ_TOKENS = (
     "col collection vector chroma faiss milvus qdrant pinecone weaviate store index".split()
 )
-VOLATILE_SUFFIXES = (
-    "datetime.now",
-    "datetime.utcnow",
-    "datetime.today",
-    "date.today",
-    "time.time",
-    "time.strftime",
-    "uuid.uuid4",
-    "uuid4",
-    "random.random",
-    "random.randint",
-    "secrets.token_hex",
+_IDENT_WORD_RE = re.compile(r"[A-Z]+(?=[A-Z][a-z]|\b)|[A-Z]?[a-z]+|[0-9]+")
+_REGEX_SUFFIXES = frozenset("re regex regexp pattern".split())
+_RE_COMPILE_CALLS = frozenset({"re.compile", "regex.compile"})
+_VECTOR_WORD_TOKENS = frozenset("col store index".split())
+_VECTOR_SUBSTR_TOKENS = (
+    "retriever collection vector chroma faiss milvus qdrant pinecone weaviate".split()
+)
+VOLATILE_SUFFIXES = tuple(
+    "datetime.now datetime.utcnow datetime.today date.today time.time time.strftime "
+    "uuid.uuid4 uuid4 random.random random.randint secrets.token_hex".split()
 )
 
 
@@ -217,3 +215,29 @@ def with_managed_call_ids(scope: ast.AST) -> set[int]:
                     if isinstance(expr.args[0], ast.Call):
                         ids.add(id(expr.args[0]))
     return ids
+
+
+def compiled_regex_names(tree: ast.Module) -> set[str]:
+    """Collect lowercase target chains bound to re.compile() / regex.compile()."""
+    aliases, names = collect_imports(tree), set()
+    for n in ast.walk(tree):
+        val = n.value if isinstance(n, (ast.Assign, ast.AnnAssign)) else None
+        if (
+            isinstance(val, ast.Call)
+            and resolve_alias(call_name(val), aliases) in _RE_COMPILE_CALLS
+        ):
+            tgs = n.targets if isinstance(n, ast.Assign) else [n.target]
+            names.update(ch for t in tgs if (ch := full_attr_chain(t).lower()))
+    return names
+
+
+def is_vector_receiver(recv: str, regex_names: set[str] | frozenset[str] = frozenset()) -> bool:
+    """Return True when dotted receiver looks like a vector DB (excluding compiled regexes)."""
+    low = recv.lower()
+    stem = low.split(".", 1)[1] if low.startswith(("self.", "cls.")) else low
+    if not low or low in regex_names or stem in regex_names:
+        return False
+    words = [w.lower() for w in _IDENT_WORD_RE.findall(recv)]
+    if not words or words[-1] in _REGEX_SUFFIXES:
+        return False
+    return any(t in low for t in _VECTOR_SUBSTR_TOKENS) or bool(_VECTOR_WORD_TOKENS & set(words))

@@ -380,6 +380,43 @@ class TestPreflightPrescan(unittest.TestCase):
         self.assertTrue(by_line[18]["has_local_disconnect_guard"])
         self.assertFalse(by_line[35]["has_local_disconnect_guard"])
 
+    def test_r01_excludes_compiled_regex_and_substring_false_positives(self) -> None:
+        code = (
+            "import re\n"
+            "from re import compile as rc\n"
+            "_HTML_COLSPAN_RE = re.compile(r'colspan=(\\d+)')\n"
+            "index = rc(r'\\d+')\n"
+            "class Parser:\n"
+            "    store = re.compile(r'foo')\n"
+            "    def parse(self, text, protocol, color_tbl, restore_mgr, imported_index_re):\n"
+            "        _HTML_COLSPAN_RE.search(text)\n"
+            "        index.search(text)\n"
+            "        self.store.search(text)\n"
+            "        imported_index_re.search(text)\n"
+            "        protocol.search(text)\n"
+            "        color_tbl.search(text)\n"
+            "        restore_mgr.search(text)\n"
+            "def real_vector_queries(col, docStore, vectorstore, retriever, self_obj, q):\n"
+            "    col.query(query_texts=[q])\n"
+            "    docStore.search(q)\n"
+            "    vectorstore.search(q)\n"
+            "    retriever.search(q)\n"
+            "    self_obj.docs_col.search(q)\n"
+            "    self_obj.faiss_index.query(q)\n"
+        )
+        r01 = _tier_b(code)["R01"]
+        self.assertEqual(
+            [it["call"] for it in r01],
+            [
+                "col.query",
+                "docStore.search",
+                "vectorstore.search",
+                "retriever.search",
+                "self_obj.docs_col.search",
+                "self_obj.faiss_index.query",
+            ],
+        )
+
     def test_p1_walker_balanced_bfs_oversize_bom_recursion_truncation_and_p2(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
