@@ -59,7 +59,7 @@ python -B skills/agent-rag-preflight/scripts/render_report.py ~/.agent-rag-prefl
 
 ## 3 大高星开源仓人工实审画廊（锁 Commit SHA）
 
-查看 [`gallery/`](gallery/README.md) 获取 3 份逐行验真的「**开源框架默认单租户配置 vs 企业多租户上线差距对标**」报告样本 — 在线交互预览：[HKUDS/LightRAG](https://xqnode.github.io/agent-rag-preflight/gallery/lightrag/report.html)、[bytedance/deer-flow](https://xqnode.github.io/agent-rag-preflight/gallery/deer-flow/report.html)、[agentscope-ai/agentscope](https://xqnode.github.io/agent-rag-preflight/gallery/agentscope/report.html)（共扫描 3,021 个生产文件，记录 25 条显式核验排除项，并在实审过程中向官方提交 2 个真 Bug 修复 PR：[LightRAG #5196](https://github.com/HKUDS/LightRAG/pull/5196) 与 [AgentScope #4743](https://github.com/agentscope-ai/agentscope/pull/4743)）。
+查看 [`gallery/`](gallery/README.md) 获取 3 份逐行验真的「**开源框架默认单租户配置 vs 企业多租户上线差距对标**」报告样本 — 在线交互预览：[HKUDS/LightRAG](https://xqnode.github.io/agent-rag-preflight/gallery/lightrag/report.html)、[bytedance/deer-flow](https://xqnode.github.io/agent-rag-preflight/gallery/deer-flow/report.html)、[agentscope-ai/agentscope](https://xqnode.github.io/agent-rag-preflight/gallery/agentscope/report.html)（共扫描 3,021 个生产文件，记录 25 条显式核验排除项，并在实审过程中向官方提交 2 个真 Bug 修复 PR：[LightRAG #5196](https://github.com/HKUDS/LightRAG/pull/5196) 已合入、[AgentScope #4743](https://github.com/agentscope-ai/agentscope/pull/4743) 在审）。
 
 ## 开源边界与许可协议
 

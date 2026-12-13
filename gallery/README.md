@@ -21,7 +21,7 @@ Every report in this gallery was generated using the full `agent-rag-preflight` 
 
 Auditing real repositories with `agent-rag-preflight` also surfaced genuine runtime bugs that were submitted upstream via PR:
 
-- **HKUDS/LightRAG**: [PR #5196](https://github.com/HKUDS/LightRAG/pull/5196) — close upstream async LLM streams reliably on SSE client disconnect (ASGI 2.3/2.4).
+- **HKUDS/LightRAG**: [PR #5196](https://github.com/HKUDS/LightRAG/pull/5196) (**Merged**) — close upstream async LLM streams reliably on SSE client disconnect (ASGI 2.3/2.4).
 - **agentscope-ai/agentscope**: [PR #4743](https://github.com/agentscope-ai/agentscope/pull/4743) — isolate concurrent AG-UI protocol streams to prevent cross-request state contamination.
 
 ## Regenerating Any Gallery Report Locally

@@ -59,7 +59,7 @@ python -B skills/agent-rag-preflight/scripts/render_report.py ~/.agent-rag-prefl
 
 ## Verified OSS Benchmark Gallery
 
-See [`gallery/`](gallery/README.md) for 3 line-by-line verified **Default OSS Setup vs. Enterprise Production Gap** reports locked to `upstream/main` SHAs — interactive live HTML previews: [HKUDS/LightRAG](https://xqnode.github.io/agent-rag-preflight/gallery/lightrag/report.html), [bytedance/deer-flow](https://xqnode.github.io/agent-rag-preflight/gallery/deer-flow/report.html), [agentscope-ai/agentscope](https://xqnode.github.io/agent-rag-preflight/gallery/agentscope/report.html) (3,021 production files scanned, 25 documented dismissal / verified-safe entries, plus 2 upstream bug-fix PRs submitted: [LightRAG #5196](https://github.com/HKUDS/LightRAG/pull/5196) and [AgentScope #4743](https://github.com/agentscope-ai/agentscope/pull/4743)).
+See [`gallery/`](gallery/README.md) for 3 line-by-line verified **Default OSS Setup vs. Enterprise Production Gap** reports locked to `upstream/main` SHAs — interactive live HTML previews: [HKUDS/LightRAG](https://xqnode.github.io/agent-rag-preflight/gallery/lightrag/report.html), [bytedance/deer-flow](https://xqnode.github.io/agent-rag-preflight/gallery/deer-flow/report.html), [agentscope-ai/agentscope](https://xqnode.github.io/agent-rag-preflight/gallery/agentscope/report.html) (3,021 production files scanned, 25 documented dismissal / verified-safe entries, plus 2 upstream bug-fix PRs submitted: [LightRAG #5196](https://github.com/HKUDS/LightRAG/pull/5196) merged, [AgentScope #4743](https://github.com/agentscope-ai/agentscope/pull/4743) open).
 
 ## Scope & Intentional Non-Goals
 
