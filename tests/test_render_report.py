@@ -7,6 +7,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -20,6 +21,8 @@ if str(SCRIPTS_DIR) not in sys.path:
 import render_report  # noqa: E402
 import report_model  # noqa: E402
 import report_security  # noqa: E402
+import report_snippets  # noqa: E402
+import walker  # noqa: E402
 
 
 def _sample_report_input() -> dict:
@@ -242,27 +245,27 @@ class TestRenderReport(unittest.TestCase):
             outside = base / "outside.py"
             outside.write_text("TOP_SECRET = 1\n", encoding="utf-8")
 
-            self.assertIsNone(report_security.extract_safe_snippet(repo, "../outside.py", 1, "R04"))
-            self.assertIsNone(report_security.extract_safe_snippet(repo, "/etc/passwd", 1, "R04"))
+            self.assertIsNone(report_snippets.extract_safe_snippet(repo, "../outside.py", 1, "R04"))
+            self.assertIsNone(report_snippets.extract_safe_snippet(repo, "/etc/passwd", 1, "R04"))
             self.assertIsNone(
-                report_security.extract_safe_snippet(repo, "C:/Windows/win.ini", 1, "R04")
+                report_snippets.extract_safe_snippet(repo, "C:/Windows/win.ini", 1, "R04")
             )
-            self.assertIsNone(report_security.extract_safe_snippet(repo, ".env", 1, "R04"))
+            self.assertIsNone(report_snippets.extract_safe_snippet(repo, ".env", 1, "R04"))
             self.assertIsNone(
-                report_security.extract_safe_snippet(repo, "service-account.json", 1, "R04")
+                report_snippets.extract_safe_snippet(repo, "service-account.json", 1, "R04")
             )
-            self.assertIsNone(report_security.extract_safe_snippet(repo, "app.py", 99, "R04"))
-            self.assertIsNone(report_security.extract_safe_snippet(repo, "app.py", 0, "R04"))
+            self.assertIsNone(report_snippets.extract_safe_snippet(repo, "app.py", 99, "R04"))
+            self.assertIsNone(report_snippets.extract_safe_snippet(repo, "app.py", 0, "R04"))
 
             # H1: Windows trailing dots/spaces, NTFS ADS ::$DATA, and drive-relative colons.
             (repo / "cert.pem").write_text("SECRET_PEM=1\n", encoding="utf-8")
-            self.assertIsNone(report_security.extract_safe_snippet(repo, "cert.pem.", 1, "R04"))
-            self.assertIsNone(report_security.extract_safe_snippet(repo, "cert.pem ", 1, "R04"))
+            self.assertIsNone(report_snippets.extract_safe_snippet(repo, "cert.pem.", 1, "R04"))
+            self.assertIsNone(report_snippets.extract_safe_snippet(repo, "cert.pem ", 1, "R04"))
             self.assertIsNone(
-                report_security.extract_safe_snippet(repo, "cert.pem::$DATA", 1, "R04")
+                report_snippets.extract_safe_snippet(repo, "cert.pem::$DATA", 1, "R04")
             )
             self.assertIsNone(
-                report_security.extract_safe_snippet(repo, "sub/D:../app.py", 1, "R04")
+                report_snippets.extract_safe_snippet(repo, "sub/D:../app.py", 1, "R04")
             )
 
             # H2: Adjacent credential lines & multiline PEM blocks never leak into R04 snippets.
@@ -275,7 +278,7 @@ class TestRenderReport(unittest.TestCase):
                 "print(x)\n",
                 encoding="utf-8",
             )
-            snip = report_security.extract_safe_snippet(repo, "mixed.py", 1, "R04")
+            snip = report_snippets.extract_safe_snippet(repo, "mixed.py", 1, "R04")
             self.assertIsNotNone(snip)
             joined = "\n".join(snip["lines"])
             self.assertNotIn("super_real_secret_pass", joined)
@@ -289,7 +292,7 @@ class TestRenderReport(unittest.TestCase):
             except OSError:
                 pass
             else:
-                self.assertIsNone(report_security.extract_safe_snippet(repo, "escape.py", 1, "R04"))
+                self.assertIsNone(report_snippets.extract_safe_snippet(repo, "escape.py", 1, "R04"))
 
     def test_pass_conditional_and_list_zones_rendering(self) -> None:
         clean_input = {
@@ -551,10 +554,10 @@ class TestRenderReport(unittest.TestCase):
             (repo / ".git").mkdir(parents=True)
             for fname in (".npmrc", ".netrc", ".git/config", "prod.env", "infra.tfstate", "k.p8"):
                 (repo / fname).write_text("token=leaked_value_123\n", encoding="utf-8")
-                self.assertIsNone(report_security.extract_safe_snippet(repo, fname, 1, "R16"))
+                self.assertIsNone(report_snippets.extract_safe_snippet(repo, fname, 1, "R16"))
 
             (repo / "ff.py").write_text("a = '\x0c'\nb = 2\nc = 3\n", encoding="utf-8")
-            snip = report_security.extract_safe_snippet(repo, "ff.py", 2, "R04")
+            snip = report_snippets.extract_safe_snippet(repo, "ff.py", 2, "R04")
             self.assertIsNotNone(snip)
             self.assertEqual(snip["lines"][1], "b = 2")
 
@@ -615,6 +618,289 @@ class TestRenderReport(unittest.TestCase):
         self.assertNotIn("0 verified P0", zone_block_only["verdict_summary"])
         z2_only = next(z for z in zone_block_only["zones"] if z["id"] == "zone_2_tools")
         self.assertLessEqual(z2_only["score"], 30)
+
+    def test_large_file_streaming_snippet_preserves_security_and_stage1_cap(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            repo = base / "repo"
+            pkg = repo / "lightrag"
+            pkg.mkdir(parents=True)
+
+            # Build a >600 KB Python file with UTF-8 BOM, multiline PEM far above target,
+            # and an adjacent R07 credential line near the target hit line.
+            padding = [f"# padding line {i:05d} {'x' * 60}" for i in range(1, 8001)]
+            pem_block = [
+                'KEY_BLOB = """-----BEGIN RSA PRIVATE KEY-----',
+                *[f"SYNTH_LARGE_PEM_BODY_{i:02d}" for i in range(1, 21)],
+                '-----END RSA PRIVATE KEY-----"""',
+            ]
+            target_section = [
+                '    kv_storage: str = field(default="JsonKVStorage")',
+                '    api_key = "sk-proj-LargeFileAdjacentSecret1234567890"',
+                '    vector_storage: str = field(default="NanoVectorDBStorage")',
+            ]
+            big_path = pkg / "lightrag.py"
+            all_lines = [*padding, *pem_block, "# separator", *target_section]
+            big_bytes = ("\ufeff" + "\r\n".join(all_lines) + "\r\n").encode("utf-8")
+            self.assertGreater(len(big_bytes), walker.MAX_FILE_BYTES)
+            big_path.write_bytes(big_bytes)
+
+            # Stage-1 prescan reader must retain its strict 512 KB ceiling.
+            self.assertIsNone(walker.read_text_safe(big_path))
+
+            # Hit deep past 512 KB succeeds and still redacts adjacent credentials.
+            hit_line = len(padding) + len(pem_block) + 2
+            snip = report_snippets.extract_safe_snippet(
+                repo, "lightrag/lightrag.py", hit_line, "R14"
+            )
+            self.assertIsNotNone(snip)
+            self.assertEqual(snip["hit_line"], hit_line)
+            joined = "\n".join(snip["lines"])
+            self.assertIn('kv_storage: str = field(default="JsonKVStorage")', joined)
+            self.assertNotIn("LargeFileAdjacentSecret1234567890", joined)
+            self.assertIn("suspected credential", joined)
+
+            # Window starting mid-PEM block (>10 lines below BEGIN) still redacts every body line.
+            mid_pem_line = len(padding) + 12
+            pem_snip = report_snippets.extract_safe_snippet(
+                repo, "lightrag/lightrag.py", mid_pem_line, "R04"
+            )
+            self.assertIsNotNone(pem_snip)
+            pem_joined = "\n".join(pem_snip["lines"])
+            self.assertNotIn("SYNTH_LARGE_PEM_BODY", pem_joined)
+            self.assertIn("[REDACTED PRIVATE KEY]", pem_joined)
+
+            # Out-of-range line (past final newline) returns None cleanly.
+            self.assertIsNone(
+                report_snippets.extract_safe_snippet(
+                    repo, "lightrag/lightrag.py", len(all_lines) + 1, "R14"
+                )
+            )
+
+            # Hard cap above MAX_SNIPPET_FILE_BYTES refuses reading cleanly.
+            with mock.patch.object(report_snippets, "MAX_SNIPPET_FILE_BYTES", 1024):
+                self.assertIsNone(
+                    report_snippets.extract_safe_snippet(
+                        repo, "lightrag/lightrag.py", hit_line, "R14"
+                    )
+                )
+
+            # Sensitive >512 KB file and symlink escape remain blocked.
+            big_env = repo / ".env"
+            big_env.write_bytes(big_bytes)
+            self.assertIsNone(report_snippets.extract_safe_snippet(repo, ".env", 5, "R04"))
+            outside_big = base / "outside_big.py"
+            outside_big.write_bytes(big_bytes)
+            link_big = repo / "escape_big.py"
+            try:
+                link_big.symlink_to(outside_big)
+            except OSError:
+                pass
+            else:
+                self.assertIsNone(
+                    report_snippets.extract_safe_snippet(repo, "escape_big.py", 5, "R04")
+                )
+
+    def test_gallery_inputs_render_and_extract_large_file_snippets(self) -> None:
+        for slug, exp_verdict in (
+            ("lightrag", "BLOCK"),
+            ("deer-flow", "CONDITIONAL"),
+            ("agentscope", "BLOCK"),
+        ):
+            g_in = json.loads(
+                (ROOT / "gallery" / slug / "report_input.json").read_text(encoding="utf-8")
+            )
+            norm = report_model.normalize_report_data(g_in)
+            self.assertEqual(norm["verdict"], exp_verdict)
+            html_doc = render_report.render_html_from_normalized(norm)
+            self.assertNotIn("<hr", html_doc.lower())
+            for ext_res in ('<img src="http', '<script src="http', '<link href="http', "url(http"):
+                self.assertNotIn(ext_res, html_doc.lower())
+
+        # Verify AgentScope & LightRAG gallery remediation code survives scrubbing intact.
+        as_html = render_report.render_html_report(
+            json.loads(
+                (ROOT / "gallery" / "agentscope" / "report_input.json").read_text(encoding="utf-8")
+            )
+        )
+        self.assertIn("download_secret=os.environ[", as_html)
+        self.assertNotIn("download_secret=[REDACTED]", as_html)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "lightrag_stub"
+            pkg = repo / "lightrag"
+            pkg.mkdir(parents=True)
+            lines = [f"# pad {i:04d} {'x' * 65}" for i in range(1, 900)]
+            lines[889] = '    kv_storage: str = field(default="JsonKVStorage")'
+            lines.extend([f"# tail {i:04d} {'y' * 65}" for i in range(900, 7500)])
+            stub = pkg / "lightrag.py"
+            stub.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            self.assertGreater(stub.stat().st_size, walker.MAX_FILE_BYTES)
+
+            lr_in = json.loads(
+                (ROOT / "gallery" / "lightrag" / "report_input.json").read_text(encoding="utf-8")
+            )
+            r14 = next(f for f in lr_in["findings"] if f["file"] == "lightrag/lightrag.py")
+            r14.pop("code_snippet", None)
+            lr_norm = report_model.normalize_report_data(lr_in, project_root=repo)
+            lr_r14 = next(f for f in lr_norm["findings"] if f["file"] == "lightrag/lightrag.py")
+            self.assertIsInstance(lr_r14["code_snippet"], dict)
+            self.assertEqual(lr_r14["code_snippet"]["hit_line"], 890)
+            self.assertIn("JsonKVStorage", "\n".join(lr_r14["code_snippet"]["lines"]))
+
+    def test_blind_review_multiline_pem_arrays_and_expanded_redaction(self) -> None:
+        # P0-1 / Claude P1-1: Structured code_snippet.lines PEM/PGP bodies must never leak.
+        payload = {
+            "findings": [
+                {
+                    "rule_id": "R04",
+                    "severity": "P0",
+                    "file": "a.py",
+                    "line": 2,
+                    "code_snippet": {
+                        "start_line": 1,
+                        "hit_line": 2,
+                        "lines": [
+                            "-----BEGIN PGP PRIVATE KEY BLOCK-----",
+                            "SYNTH_PGP_ARRAY_SECRET_BODY_1234",
+                            "-----END PGP PRIVATE KEY BLOCK-----",
+                        ],
+                    },
+                }
+            ]
+        }
+        html_doc = render_report.render_html_report(payload)
+        self.assertNotIn("SYNTH_PGP_ARRAY_SECRET_BODY_1234", html_doc)
+
+        # P0-2 + Claude P2-2 + P2-1: Expanded redaction without breaking valid code examples.
+        blob = (
+            'password = """triple_secret_val_99"""\n'
+            'pw = os.getenv("ANY_VAR", "env_default_secret_88")\n'
+            'api_key = "$ecret123"\n'
+            'password = "it\'s a secret value"\n'
+            "db_password: |\n  yaml_multiline_secret_77\n"
+            "DB_PASS: db_pass_secret_66\n"
+            "MYSQL_PWD=mysql_pwd_secret_55\n"
+            "requirepass redis_req_secret_44\n"
+            'download_secret = os.environ["AGENTSCOPE_DOWNLOAD_SECRET"]\n'
+            "download_secret: str | None = None\n"
+            "TOKEN_SECRET=\n"
+            "LIGHTRAG_API_KEY=\n"
+            "TOKEN_SECRET=<32-byte-random-secret>\n"
+        )
+        cleaned = report_security.scrub_secret_text(blob)
+        for leak in (
+            "triple_secret_val_99",
+            "env_default_secret_88",
+            "$ecret123",
+            "it's a secret value",
+            "yaml_multiline_secret_77",
+            "db_pass_secret_66",
+            "mysql_pwd_secret_55",
+            "redis_req_secret_44",
+        ):
+            self.assertNotIn(leak, cleaned)
+        for preserved in (
+            'download_secret = os.environ["AGENTSCOPE_DOWNLOAD_SECRET"]',
+            "download_secret: str | None = None",
+            "TOKEN_SECRET=\nLIGHTRAG_API_KEY=",
+            "TOKEN_SECRET=<32-byte-random-secret>",
+        ):
+            self.assertIn(preserved, cleaned)
+
+        # P1-4: Linear regex speed on 2,000 spaces after secret key (< 0.1s).
+        t0 = time.perf_counter()
+        report_security.scrub_secret_text("password:" + " " * 2000 + "x")
+        self.assertLess(time.perf_counter() - t0, 0.1)
+
+    def test_blind_review_fail_closed_invariants_and_cli_resilience(self) -> None:
+        base_pass = {
+            "verdict": "PASS",
+            "verdict_summary": "All clear!",
+            "zones": {
+                "zone_1_rag": {"status": "PASS"},
+                "zone_2_tools": {"status": "PASS"},
+                "zone_3_cost": {"status": "PASS"},
+                "zone_4_resilience": {"status": "PASS"},
+            },
+        }
+        # P0-3: Duplicate zone alias keeps stricter BLOCK and replaces optimistic summary.
+        dup = {
+            **base_pass,
+            "zones": {
+                **base_pass["zones"],
+                "zone_1_rag": {"status": "BLOCK"},
+                "Z1": {"status": "PASS"},
+            },
+        }
+        dup_norm = report_model.normalize_report_data(dup)
+        self.assertEqual(dup_norm["verdict"], "BLOCK")
+        self.assertNotIn("All clear!", dup_norm["verdict_summary"])
+
+        # P0-3: Non-array findings raises ValueError instead of silently yielding PASS.
+        with self.assertRaises(ValueError):
+            report_model.normalize_report_data(
+                {**base_pass, "findings": {"rule_id": "R01", "severity": "P0"}}
+            )
+
+        # P0-3 + P1-5: Detail-less/string unverified, string parse_errors, skipped_large block PASS.
+        for patch in (
+            {"unverified": [{"scope": "gateway"}]},
+            {"unverified": ["check external WAF"]},
+            {"scan_stats": {"parse_errors": ["broken.py"]}},
+            {"scan_stats": {"scanned_files": 0, "skipped_large_files": 1}},
+        ):
+            res = report_model.normalize_report_data({**base_pass, **patch})
+            self.assertEqual(res["verdict"], "CONDITIONAL")
+
+        # P2-3 / Claude P2-1: Huge int score never raises OverflowError; OSError returns rc=1 JSON.
+        huge = report_model.normalize_report_data(
+            {
+                **base_pass,
+                "zones": {**base_pass["zones"], "zone_1_rag": {"status": "PASS", "score": 10**400}},
+            }
+        )
+        self.assertEqual(huge["zones"][0]["score"], 100)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            in_p = Path(tmp) / "in.json"
+            in_p.write_text(json.dumps(base_pass), encoding="utf-8")
+            out_dir = Path(tmp) / "existing_dir"
+            out_dir.mkdir()
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = render_report.main([str(in_p), "--out", str(out_dir)])
+            self.assertEqual(rc, 1)
+            self.assertIn("Failed to write report output", buf.getvalue())
+
+    def test_blind_review_streaming_byte_cap_samestat_line_cap_and_windows_skip(self) -> None:
+        # P1-2: Strict raw-byte ceiling rejects streams exceeding max_bytes even after fstat.
+        growing = io.BytesIO("α".encode() * 10)  # 20 UTF-8 bytes, 10 chars
+        with mock.patch.object(report_snippets, "MAX_SNIPPET_FILE_BYTES", 10):
+            self.assertIsNone(report_snippets._stream_snippet_window(growing, "a.py", 1, 1))
+
+        # P1-4: Lines exceeding MAX_SNIPPET_LINE_CHARS are omitted cleanly.
+        long_stream = io.BytesIO(("x = '" + "A" * 2500 + "'\ny = 2\n").encode("utf-8"))
+        snip = report_snippets._stream_snippet_window(long_stream, "a.py", 1, 1)
+        self.assertIsNotNone(snip)
+        self.assertIn("exceeds snippet length limit", snip["lines"][0])
+        self.assertEqual(snip["lines"][1], "y = 2")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            (repo / "VeNv").mkdir(parents=True)
+            (repo / "VeNv" / "mod.py").write_text("x = 1\n", encoding="utf-8")
+            (repo / "ok.py").write_text("x = 1\n", encoding="utf-8")
+
+            # P1-3: samestat identity mismatch closes fd and returns None.
+            with mock.patch.object(os.path, "samestat", return_value=False):
+                self.assertIsNone(report_snippets.extract_safe_snippet(repo, "ok.py", 1, "R04"))
+
+            # P2-2: Windows case-insensitive SKIP_DIRS blocks VeNv/mod.py.
+            if os.name == "nt":
+                self.assertIsNone(
+                    report_snippets.extract_safe_snippet(repo, "VeNv/mod.py", 1, "R04")
+                )
 
 
 if __name__ == "__main__":

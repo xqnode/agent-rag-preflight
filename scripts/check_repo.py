@@ -5,7 +5,7 @@ Verifies:
 1. Core Stage-1 prescan scripts use stdlib imports only, compile cleanly, stay
    <= 400 LOC per module and <= 1,550 LOC total.
 2. Stage-3 renderer scripts use stdlib imports only, compile cleanly, stay
-   <= 400 LOC per module and <= 1,300 LOC total; renderer CSS/JS assets are
+   <= 400 LOC per module and <= 1,550 LOC total; renderer CSS/JS assets are
    strictly offline and follow visual redlines (no border-left/inset accent bars,
    no <hr> tags).
 3. SKILL.md stays <= 80 lines; core docs are non-empty, avoid horizontal rules
@@ -35,13 +35,20 @@ CORE_PRESCAN_SCRIPTS = frozenset(
     {"ast_helpers.py", "prescan.py", "rules_ast.py", "rules_sinks.py", "walker.py"}
 )
 RENDERER_SCRIPTS = frozenset(
-    {"render_report.py", "report_model.py", "report_sections.py", "report_security.py"}
+    {
+        "render_report.py",
+        "report_model.py",
+        "report_sections.py",
+        "report_security.py",
+        "report_snippets.py",
+    }
 )
 
 MAX_MODULE_LOC = 400
 # Expanded from initial 1,200 estimate to 1,550 after Tier-3 Codex P0/P1 security & AST hardening.
 MAX_TOTAL_CORE_LOC = 1550
-MAX_TOTAL_RENDERER_LOC = 1300
+# Expanded to 1,550 after splitting read-only byte-streaming snippets & multiline secret redaction.
+MAX_TOTAL_RENDERER_LOC = 1550
 MAX_SKILL_MD_LINES = 80
 SKIP_MD_DIRS = frozenset(
     {".git", ".venv", "venv", ".pytest_cache", ".ruff_cache", ".tmp", "node_modules"}

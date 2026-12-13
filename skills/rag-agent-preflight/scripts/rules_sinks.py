@@ -35,16 +35,18 @@ SECRET_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
         re.compile(
             r"""(?<![A-Za-z0-9_])["']?[A-Za-z0-9_]{0,40}(?:api_key|secret_key|access_key|"""
             r"""app_secret|db_password|jwt_secret|private_key|auth_token|password)["']?"""
-            r"""(?:\s*:\s*[A-Za-z0-9_\[\]| .]{1,32})?\s*[:=]\s*"""
+            r"""(?:[ \t]*:[ \t]*[A-Za-z_][A-Za-z0-9_\[\]|.]{0,31}"""
+            r"""(?:[ \t]*\|[ \t]*[A-Za-z_][A-Za-z0-9_\[\]|.]{0,31})?)?[ \t]*[:=][ \t]*"""
             r"""["']([\x21\x23-\x7e]{10,})["']""",
             re.IGNORECASE,
         ),
     ),
-    ("private_key_block", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
+    ("private_key_block", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")),
 ]
 REDACT_TOKEN_RE = re.compile(
     r"(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|LTAI[A-Za-z0-9]{12,}|AKIA[0-9A-Z]{16}|"
-    r"ghp_[A-Za-z0-9]{24,}|github_pat_[A-Za-z0-9_]{24,}|-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----)"
+    r"ghp_[A-Za-z0-9]{24,}|github_pat_[A-Za-z0-9_]{24,}|"
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----)"
 )
 REDACT_DB_PASS_RE = re.compile(
     r"((?:postgres(?:ql)?|mysql|mongodb|redis)(?:\+[A-Za-z0-9_-]+)?://[^:\s\"'<>]*:)([^@\s\"'<>{}]{4,})(@)",

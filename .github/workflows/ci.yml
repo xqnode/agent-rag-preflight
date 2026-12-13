@@ -7,9 +7,11 @@ on:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest]
         python-version: ["3.10", "3.12"]
     steps:
       - uses: actions/checkout@v4
@@ -18,8 +20,8 @@ jobs:
         run: uv python install ${{ matrix.python-version }}
       - name: Ruff lint and format check
         run: |
-          uvx ruff check .
-          uvx ruff format --check .
+          uvx ruff==0.17.7 check .
+          uvx ruff==0.17.7 format --check .
       - name: Repository quality gate
         run: uv run --python ${{ matrix.python-version }} python scripts/check_repo.py
       - name: Pytest with coverage gate (>=80%)

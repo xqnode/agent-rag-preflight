@@ -33,6 +33,7 @@ known-first-party = [
     "report_model",
     "report_sections",
     "report_security",
+    "report_snippets",
 ]
 
 [tool.ruff.lint.mccabe]

@@ -97,7 +97,7 @@ def _atomic_write_text(out_path: Path, content: str) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp_name = tempfile.mkstemp(prefix=".preflight_", suffix=".tmp", dir=str(out_path.parent))
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(content)
         os.replace(tmp_name, out_path)
     except BaseException:

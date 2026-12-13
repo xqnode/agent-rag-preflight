@@ -227,7 +227,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         report = normalize_report_data(raw, project_root=project_root)
-    except (ValueError, RecursionError) as exc:
+    except (ValueError, RecursionError, OverflowError) as exc:
         return _emit_error(f"Invalid report input: {exc}", 1)
     out_path = (
         Path(args.out).expanduser().resolve()
@@ -237,7 +237,10 @@ def main(argv: list[str] | None = None) -> int:
     if project_root is not None and is_inside_directory(out_path, project_root):
         return _emit_error("Refusing to write report inside target repo.", 2)
 
-    _atomic_write_text(out_path, render_html_from_normalized(report))
+    try:
+        _atomic_write_text(out_path, render_html_from_normalized(report))
+    except OSError as exc:
+        return _emit_error(f"Failed to write report output: {exc}", 1)
     if args.open:
         webbrowser.open(out_path.as_uri())
 

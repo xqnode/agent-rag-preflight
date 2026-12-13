@@ -1,13 +1,10 @@
-"""Security & privacy boundary helpers for Stage-3 offline HTML reports.
+"""Secret redaction and playbook whitelist helpers for Stage-3 offline HTML reports.
 
 Provides:
 1. Recursive defense-in-depth secret redaction (Stage-1 provider tokens,
-   extended token families, multiline PEM blocks, URI passwords with optional
-   username, and quoted/unquoted secret assignments).
-2. Read-only `--project` snippet extraction restricted to Stage-1 scannable
-   extensions outside dot-directories/SKIP_DIRS, hardened against Windows
-   trailing dot/space aliases, colons/NTFS ADS, traversal, symlinks, and
-   R07/credential-bearing context lines.
+   extended token families, multiline PEM/PGP blocks, triple-quoted and YAML
+   block-scalar secrets, env-default fallbacks, URI passwords, and assignments).
+2. Stateful line-by-line multiline secret scrubber shared with `report_snippets`.
 3. Verbatim URL + canonical title whitelist loaded from references/playbooks-map.md.
 """
 
@@ -18,48 +15,80 @@ import re
 from pathlib import Path
 from typing import Any
 
-from prescan import is_inside_directory
-from rules_sinks import _is_ignored_secret, redact_obj, redact_text, scan_secrets_r07
-from walker import (
-    CODE_EXTENSIONS,
-    CONFIG_SCAN_EXTENSIONS,
-    SKIP_DIRS,
-    _is_link,
-    is_sensitive_file,
-    read_text_safe,
-)
+from rules_sinks import _is_ignored_secret, redact_text
 
 _PLAYBOOKS_MAP = Path(__file__).resolve().parent.parent / "references" / "playbooks-map.md"
 _PLAYBOOK_LINK_RE = re.compile(r"\[([^\]]+)\]\((https://ai\.codenice\.cn[^\s)`\"'>]+)\)")
-_SNIPPET_ALLOWED_EXTS = CODE_EXTENSIONS | CONFIG_SCAN_EXTENSIONS
 _LINE_SPLIT_RE = re.compile(r"\r\n|\r|\n")
 
-PEM_BLOCK_RE = re.compile(
-    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)"
-)
+_PEM_HDR = r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+_PEM_FTR = r"-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+PEM_BLOCK_RE = re.compile(rf"{_PEM_HDR}[\s\S]*?(?:{_PEM_FTR}|$)")
+_PEM_BEGIN_RE = re.compile(_PEM_HDR)
+_PEM_END_RE = re.compile(_PEM_FTR)
+
 URI_PASS_RE = re.compile(r"([A-Za-z][A-Za-z0-9+.-]{1,24}://[^/\s\"'<>@:]*:)([^@\s\"'<>{}]+)(@)")
 EXTRA_TOKEN_RE = re.compile(
     r"(?:gh[opsu]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|"
     r"(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{35}|"
     r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})"
 )
-BEARER_RE = re.compile(r"\b(Bearer\s+)([A-Za-z0-9._~+/=-]{12,})", re.IGNORECASE)
+BEARER_RE = re.compile(r"\b(Bearer[ \t]+)([A-Za-z0-9._~+/=-]{12,})", re.IGNORECASE)
 _SECRET_KEY_STEM = (
+    r"(?:[A-Za-z0-9_]{0,36}_(?:pass|pwd|pw)|pass|pwd|pw|"
     r"[A-Za-z0-9_]{0,40}(?:api[_-]?key|secret[_-]?key|access[_-]?key|client[_-]?secret|"
     r"webhook[_-]?secret|app[_-]?secret|db[_-]?password|jwt[_-]?secret|private[_-]?key|"
     r"auth[_-]?token|access[_-]?token|refresh[_-]?token|stripe[_-]?key|secret|token|"
-    r"password|passwd|credential)"
+    r"password|passwd|credential))"
+)
+_SECRET_STEM_RE = re.compile(rf"(?<![A-Za-z0-9_]){_SECRET_KEY_STEM}(?![A-Za-z0-9_])", re.IGNORECASE)
+_OPT_TYPE = (
+    r"(?:[ \t]*:[ \t]*[A-Za-z_][A-Za-z0-9_\[\]|.]{0,31}"
+    r"(?:[ \t]*\|[ \t]*[A-Za-z_][A-Za-z0-9_\[\]|.]{0,31})?)?"
+)
+TRIPLE_ASSIGN_RE = re.compile(
+    rf"""((?<![A-Za-z0-9_])["']?{_SECRET_KEY_STEM}["']?{_OPT_TYPE}[ \t]*[:=][ \t]*"""
+    r'''("""|\'\'\'))([\s\S]*?)(\2|$)''',
+    re.IGNORECASE,
+)
+_TRIPLE_OPEN_RE = re.compile(
+    rf"""(?<![A-Za-z0-9_])["']?{_SECRET_KEY_STEM}["']?{_OPT_TYPE}[ \t]*[:=][ \t]*("""
+    r'''"""|\'\'\')''',
+    re.IGNORECASE,
+)
+ENV_DEFAULT_RE = re.compile(
+    rf"""((?:(?<![A-Za-z0-9_]){_SECRET_KEY_STEM}{_OPT_TYPE}[ \t]*=[ \t]*)?"""
+    r"""(?:os\.getenv|os\.environ\.get)\([ \t]*["'][^"'\r\n]{1,64}["'][ \t]*,[ \t]*"""
+    r"""(?:default[ \t]*=[ \t]*)?)(["'])((?:\\.|(?!\2)[^\r\n])+)\2""",
+    re.IGNORECASE,
 )
 QUOTED_ASSIGN_RE = re.compile(
-    rf"""((?<![A-Za-z0-9_])["']?{_SECRET_KEY_STEM}["']?"""
-    r"""(?:\s*:\s*[A-Za-z0-9_\[\]| .]{1,32})?\s*[:=]\s*["'])([^\r\n"']{4,})(["'])""",
+    rf"""((?<![A-Za-z0-9_])["']?{_SECRET_KEY_STEM}["']?{_OPT_TYPE}[ \t]*[:=][ \t]*)"""
+    r"""(["'])((?:\\.|(?!\2)[^\r\n]){4,})\2""",
     re.IGNORECASE,
 )
 UNQUOTED_ASSIGN_RE = re.compile(
-    rf"""((?:^|[\s;])(?:export\s+)?{_SECRET_KEY_STEM}\s*[:=]\s*)([^\s"'#,;{{}}()\[\]]{{4,}})""",
+    rf"""((?:^|[ \t;])(?:export[ \t]+)?{_SECRET_KEY_STEM}{_OPT_TYPE}[ \t]*[:=][ \t]*)"""
+    r"""([^\s"'#,;{}()\[\]]{4,})""",
     re.IGNORECASE | re.MULTILINE,
 )
+YAML_BLOCK_SECRET_RE = re.compile(
+    rf"""(?im)^([ \t]*{_SECRET_KEY_STEM}[ \t]*:[ \t]*[|>][+-]?[ \t]*\r?\n)"""
+    r"""((?:[ \t]+[^\r\n]+(?:\r?\n|$))+)"""
+)
+_YAML_BLOCK_HDR_RE = re.compile(
+    rf"""^[ \t]*{_SECRET_KEY_STEM}[ \t]*:[ \t]*[|>][+-]?[ \t]*$""", re.IGNORECASE
+)
+REQUIREPASS_RE = re.compile(
+    r"""\b(requirepass[ \t]+)(?:"([^"\r\n]+)"|'([^'\r\n]+)'|([^\s#]+))""", re.IGNORECASE
+)
 UPPER_HEX_SECRET_RE = re.compile(r"^[0-9A-F]{16,}$")
+_ENV_VAR_REF_RE = re.compile(r"^\$\$?(?:\{[A-Z][A-Z0-9_]{1,63}(?::-)?\}|[A-Z][A-Z0-9_]{1,63})$")
+_ANGLE_PLACEHOLDER_RE = re.compile(r"^<[A-Za-z0-9._ -]{2,48}>$")
+_SAFE_UNQUOTED_RHS = frozenset(
+    {"none", "null", "true", "false", "os.environ", "os.getenv", "os.environ.get", "field"}
+)
+_PROC_ENV_RE = re.compile(r"^process\.env\.[A-Z][A-Z0-9_]{1,63}$")
 
 
 def _load_allowed_playbooks() -> dict[str, str]:
@@ -79,8 +108,24 @@ def sanitize_playbook_entry(url: str) -> dict[str, str] | None:
     return {"title": title, "url": cleaned} if title else None
 
 
-def _is_safe_placeholder(secret_val: str) -> bool:
-    if secret_val == "[REDACTED]" or secret_val.startswith("$"):
+def safe_nonneg_int(value: Any, default: int = 0) -> int:
+    """Convert any JSON scalar to a finite non-negative integer."""
+    if isinstance(value, bool) or value is None:
+        return default
+    if isinstance(value, float):
+        return max(0, int(value)) if math.isfinite(value) else default
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
+def _is_safe_placeholder(secret_val: str, *, unquoted: bool = False) -> bool:
+    if secret_val == "[REDACTED]" or _ANGLE_PLACEHOLDER_RE.match(secret_val):
+        return True
+    if secret_val.startswith("$"):
+        return bool(_ENV_VAR_REF_RE.match(secret_val))
+    if unquoted and (secret_val.lower() in _SAFE_UNQUOTED_RHS or _PROC_ENV_RE.match(secret_val)):
         return True
     if UPPER_HEX_SECRET_RE.match(secret_val):
         return False
@@ -97,143 +142,116 @@ def _scrub_pem_blocks(value: str) -> str:
     return PEM_BLOCK_RE.sub(_replace, value)
 
 
+def _scrub_multiline_blocks(value: str) -> str:
+    def _sub_triple(m: re.Match[str]) -> str:
+        if _is_safe_placeholder(m.group(3).strip()):
+            return m.group(0)
+        br = len(_LINE_SPLIT_RE.findall(m.group(3)))
+        body = "\n".join(["[REDACTED]"] * (br + 1)) if br else "[REDACTED]"
+        return f"{m.group(1)}{body}{m.group(4)}"
+
+    def _sub_yaml(m: re.Match[str]) -> str:
+        lines = _LINE_SPLIT_RE.split(m.group(2))
+        redacted = "\n".join("# [REDACTED]" if ln.strip() else "" for ln in lines)
+        return f"{m.group(1)}{redacted}"
+
+    return YAML_BLOCK_SECRET_RE.sub(_sub_yaml, TRIPLE_ASSIGN_RE.sub(_sub_triple, value))
+
+
 def scrub_secret_text(value: str) -> str:
-    """Scrub PEM blocks, tokens, URI passwords, and quoted/unquoted secret assignments."""
-    cleaned = _scrub_pem_blocks(value)
+    """Scrub PEM/PGP blocks, tokens, URI passwords, env fallbacks, and secret assignments."""
+    cleaned = _scrub_multiline_blocks(_scrub_pem_blocks(value))
     cleaned = redact_text(cleaned)
     cleaned = EXTRA_TOKEN_RE.sub("[REDACTED]", cleaned)
     cleaned = BEARER_RE.sub(r"\1[REDACTED]", cleaned)
     cleaned = URI_PASS_RE.sub(r"\1[REDACTED]\3", cleaned)
 
+    def _sub_env(m: re.Match[str]) -> str:
+        if not _SECRET_STEM_RE.search(m.group(1)) or _is_safe_placeholder(m.group(3)):
+            return m.group(0)
+        return f"{m.group(1)}{m.group(2)}[REDACTED]{m.group(2)}"
+
+    def _sub_req(m: re.Match[str]) -> str:
+        val = m.group(2) or m.group(3) or m.group(4) or ""
+        return m.group(0) if _is_safe_placeholder(val) else f"{m.group(1)}[REDACTED]"
+
     def _sub_quoted(m: re.Match[str]) -> str:
-        return (
-            m.group(0)
-            if _is_safe_placeholder(m.group(2))
-            else f"{m.group(1)}[REDACTED]{m.group(3)}"
-        )
+        if _is_safe_placeholder(m.group(3)):
+            return m.group(0)
+        return f"{m.group(1)}{m.group(2)}[REDACTED]{m.group(2)}"
 
     def _sub_unquoted(m: re.Match[str]) -> str:
-        return m.group(0) if _is_safe_placeholder(m.group(2)) else f"{m.group(1)}[REDACTED]"
+        return (
+            m.group(0)
+            if _is_safe_placeholder(m.group(2), unquoted=True)
+            else f"{m.group(1)}[REDACTED]"
+        )
 
+    cleaned = ENV_DEFAULT_RE.sub(_sub_env, cleaned)
+    cleaned = REQUIREPASS_RE.sub(_sub_req, cleaned)
     cleaned = QUOTED_ASSIGN_RE.sub(_sub_quoted, cleaned)
     return UNQUOTED_ASSIGN_RE.sub(_sub_unquoted, cleaned)
 
 
+def _scrub_line_pem(line: str, in_pem: bool) -> tuple[str, bool]:
+    """Track multiline PEM/PGP state across streamed lines so mid-block windows never leak."""
+    if in_pem:
+        end_m = _PEM_END_RE.search(line)
+        if end_m is None:
+            return "# [REDACTED PRIVATE KEY]", True
+        tail, in_pem = _scrub_line_pem(line[end_m.end() :], False)
+        return f"# [REDACTED PRIVATE KEY]{tail}", in_pem
+    if not _PEM_BEGIN_RE.search(line):
+        return line, False
+    last_begin = list(_PEM_BEGIN_RE.finditer(line))[-1]
+    closed = _PEM_END_RE.search(line, last_begin.end()) is not None
+    return PEM_BLOCK_RE.sub("[REDACTED PRIVATE KEY]", line), not closed
+
+
+def _scrub_stream_line(line: str, state: dict[str, Any]) -> str:
+    """Advance multiline PEM, triple-quote, and YAML block-scalar state across a single line."""
+    if state["in_pem"] or _PEM_BEGIN_RE.search(line):
+        pem_line, state["in_pem"] = _scrub_line_pem(line, state["in_pem"])
+        return pem_line
+    if state["triple_q"]:
+        if state["triple_q"] in line:
+            state["triple_q"] = ""
+        return "# [REDACTED]"
+    if state["yaml_indent"] is not None:
+        stripped = line.lstrip(" \t")
+        if not stripped:
+            return ""
+        if len(line) - len(stripped) > state["yaml_indent"]:
+            return "# [REDACTED]"
+        state["yaml_indent"] = None
+    if _YAML_BLOCK_HDR_RE.match(line):
+        state["yaml_indent"] = len(line) - len(line.lstrip(" \t"))
+        return line
+    open_m = _TRIPLE_OPEN_RE.search(line)
+    if open_m and open_m.group(1) not in line[open_m.end() :]:
+        state["triple_q"] = open_m.group(1)
+        return scrub_secret_text(line)
+    return line
+
+
+def _scrub_list_with_state(items: list[Any]) -> list[Any]:
+    state: dict[str, Any] = {"in_pem": False, "yaml_indent": None, "triple_q": ""}
+    out: list[Any] = []
+    for item in items:
+        if isinstance(item, str):
+            out.append(scrub_secret_text(_scrub_stream_line(item, state)))
+        else:
+            state = {"in_pem": False, "yaml_indent": None, "triple_q": ""}
+            out.append(scrub_report_secrets(item))
+    return out
+
+
 def scrub_report_secrets(obj: Any) -> Any:
-    """Recursively scrub secrets across strings, lists, and dicts."""
+    """Recursively scrub secrets across strings, stateful string lists, and dicts."""
     if isinstance(obj, str):
         return scrub_secret_text(obj)
     if isinstance(obj, list):
-        return [scrub_report_secrets(item) for item in obj]
+        return _scrub_list_with_state(obj)
     if isinstance(obj, dict):
         return {scrub_secret_text(str(k)): scrub_report_secrets(v) for k, v in obj.items()}
-    return redact_obj(obj)
-
-
-def _is_disallowed_file(path: Path) -> bool:
-    low_name = path.name.lower()
-    if is_sensitive_file(path) or low_name.endswith(".env"):
-        return True
-    return path.suffix.lower() not in _SNIPPET_ALLOWED_EXTS
-
-
-def _safe_rel_path(project_root: Path, rel_file: str) -> Path | None:
-    raw = str(rel_file or "").strip().replace("\\", "/")
-    if not raw or raw.startswith("/") or ":" in raw or "\x00" in raw:
-        return None
-    parts = [p for p in raw.split("/") if p]
-    if not parts:
-        return None
-    for part in parts:
-        if part in {".", ".."} or part.startswith(".") or part.endswith((".", " ")):
-            return None
-        if part in SKIP_DIRS:
-            return None
-
-    root_resolved = project_root.resolve()
-    cur = root_resolved
-    for part in parts:
-        cur = cur / part
-        if _is_link(cur):
-            return None
-    try:
-        resolved = cur.resolve()
-        resolved.relative_to(root_resolved)
-    except (OSError, ValueError):
-        return None
-    if not is_inside_directory(resolved, root_resolved):
-        return None
-    if _is_disallowed_file(cur) or _is_disallowed_file(resolved):
-        return None
-    return resolved
-
-
-def safe_nonneg_int(value: Any, default: int = 0) -> int:
-    """Convert any JSON scalar to a finite non-negative integer."""
-    if isinstance(value, bool) or value is None:
-        return default
-    if isinstance(value, float):
-        return max(0, int(value)) if math.isfinite(value) else default
-    try:
-        return max(0, int(value))
-    except (TypeError, ValueError, OverflowError):
-        return default
-
-
-def normalize_snippet(raw_snippet: Any, rule_id: str, line_num: int) -> dict[str, Any] | str | None:
-    """Validate supplied snippet shape and suppress raw R07 credential evidence."""
-    if rule_id == "R07":
-        return r07_redacted_snippet(line_num)
-    if isinstance(raw_snippet, dict):
-        raw_lines = raw_snippet.get("lines")
-        if isinstance(raw_lines, list) and raw_lines:
-            start = max(1, safe_nonneg_int(raw_snippet.get("start_line"), 1))
-            hit = safe_nonneg_int(raw_snippet.get("hit_line"), 0)
-            return {
-                "start_line": start,
-                "hit_line": hit or -1,
-                "lines": [str(x) for x in raw_lines],
-            }
-        return None
-    return raw_snippet.strip("\n") if isinstance(raw_snippet, str) and raw_snippet.strip() else None
-
-
-def r07_redacted_snippet(line: int) -> dict[str, Any]:
-    """Return a non-echoing placeholder snippet for R07 credential findings."""
-    ln = max(1, line)
-    return {
-        "start_line": ln,
-        "hit_line": ln,
-        "lines": [f"# [Line {ln} redacted: R07 credential hit — inspect locally]"],
-    }
-
-
-def extract_safe_snippet(
-    project_root: Path, rel_file: str, line: int, rule_id: str, context: int = 3
-) -> dict[str, Any] | None:
-    """Read bounded, redacted source context safely without echoing any credential lines."""
-    if line <= 0:
-        return None
-    if rule_id.upper() == "R07":
-        return r07_redacted_snippet(line)
-    target = _safe_rel_path(project_root, rel_file)
-    if target is None:
-        return None
-    text = read_text_safe(target)
-    if text is None:
-        return None
-
-    secret_lines = {hit["line"] for hit in scan_secrets_r07(text, rel_file)}
-    all_lines = _LINE_SPLIT_RE.split(_scrub_pem_blocks(text))
-    if not all_lines or line > len(all_lines):
-        return None
-
-    start = max(1, line - context)
-    end = min(len(all_lines), line + context)
-    out_lines = [
-        f"# [Line {idx} redacted: suspected credential]"
-        if idx in secret_lines
-        else scrub_secret_text(all_lines[idx - 1])
-        for idx in range(start, end + 1)
-    ]
-    return {"start_line": start, "hit_line": line, "lines": out_lines}
+    return obj

@@ -353,7 +353,7 @@ def render_dismissed(dismissed: list[dict[str, Any]]) -> str:
     )
 
 
-def render_unverified(unverified: list[dict[str, Any]], scan_stats: dict[str, Any]) -> str:
+def render_unverified(unverified: list[dict[str, Any]], _scan_stats: dict[str, Any]) -> str:
     """Render parse errors, truncated scopes, and external boundary blind spots."""
     rows = [
         f'<tr><td class="mono-cell">{esc(u["scope"])}</td>'
@@ -361,18 +361,13 @@ def render_unverified(unverified: list[dict[str, Any]], scan_stats: dict[str, An
         f"<td>{esc(u['detail'])}</td></tr>"
         for u in unverified
     ]
-    empty_note = (
-        "0 parse errors and full production file scope covered in Stage 1."
-        if not scan_stats["truncated"]
-        else "Stage-1 file budget was truncated; re-run with higher --max-files."
-    )
     return _render_trail_section(
         "unverified-heading",
         "Unverified Scopes &amp; Parse Diagnostics",
         "Explicit blind-spot disclosure (never silently omitted)",
         ("File / Boundary", "Category", "Details"),
         rows,
-        empty_note,
+        "0 parse errors and full production file scope covered in Stage 1.",
     )
 
 
