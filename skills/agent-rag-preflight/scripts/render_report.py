@@ -3,7 +3,7 @@
 
 Reads Stage-2 verified `report_input.json`, normalizes and scrubs secrets via
 `report_model`, renders standalone HTML with `report_sections` + local CSS/JS
-assets, and writes atomically to `~/.rag-agent-preflight/<project>/report.html`
+assets, and writes atomically to `~/.agent-rag-preflight/<project>/report.html`
 (refusing any write inside `--project`).
 """
 
@@ -161,7 +161,7 @@ def render_html_from_normalized(report: dict[str, Any]) -> str:
         "</head>\n"
         "<body>\n"
         '<header class="topbar"><div class="topbar-inner">'
-        '<div class="brand-group"><span class="brand-mark">rag-agent-preflight</span>'
+        '<div class="brand-group"><span class="brand-mark">agent-rag-preflight</span>'
         '<span class="brand-sep">/</span>'
         f'<span class="brand-project">{esc(report["project_name"])}</span></div>'
         '<div class="topbar-actions">'
@@ -182,8 +182,8 @@ def render_html_report(raw: dict[str, Any], project_root: Path | None = None) ->
 
 
 def default_report_path(project_name: str) -> Path:
-    """Resolve default report path under ~/.rag-agent-preflight/<slug>/report.html."""
-    base = (Path.home() / ".rag-agent-preflight").resolve()
+    """Resolve default report path under ~/.agent-rag-preflight/<slug>/report.html."""
+    base = (Path.home() / ".agent-rag-preflight").resolve()
     out = (base / safe_project_slug(project_name) / "report.html").resolve()
     out.relative_to(base)
     return out

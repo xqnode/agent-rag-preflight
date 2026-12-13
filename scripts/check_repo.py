@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""One-click repository quality gate for rag-agent-preflight (stdlib only).
+"""One-click repository quality gate for agent-rag-preflight (stdlib only).
 
 Verifies:
 1. Core Stage-1 prescan scripts use stdlib imports only, compile cleanly, stay
@@ -27,9 +27,9 @@ import urllib.parse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPTS_DIR = ROOT / "skills" / "rag-agent-preflight" / "scripts"
-ASSETS_DIR = ROOT / "skills" / "rag-agent-preflight" / "assets"
-SKILL_MD = ROOT / "skills" / "rag-agent-preflight" / "SKILL.md"
+SCRIPTS_DIR = ROOT / "skills" / "agent-rag-preflight" / "scripts"
+ASSETS_DIR = ROOT / "skills" / "agent-rag-preflight" / "assets"
+SKILL_MD = ROOT / "skills" / "agent-rag-preflight" / "SKILL.md"
 
 CORE_PRESCAN_SCRIPTS = frozenset(
     {"ast_helpers.py", "prescan.py", "rules_ast.py", "rules_sinks.py", "walker.py"}
@@ -56,9 +56,9 @@ SKIP_MD_DIRS = frozenset(
 REQUIRED_DOCS = (
     "README.md",
     "README.zh-CN.md",
-    "skills/rag-agent-preflight/SKILL.md",
-    "skills/rag-agent-preflight/references/production-rubric.md",
-    "skills/rag-agent-preflight/references/playbooks-map.md",
+    "skills/agent-rag-preflight/SKILL.md",
+    "skills/agent-rag-preflight/references/production-rubric.md",
+    "skills/agent-rag-preflight/references/playbooks-map.md",
 )
 
 FORBIDDEN_PHRASES = (
@@ -100,7 +100,7 @@ def _check_python_imports(
 def _check_scripts(errors: list[str]) -> None:
     all_files = sorted(SCRIPTS_DIR.glob("*.py"))
     if not all_files:
-        errors.append("No Python scripts found under skills/rag-agent-preflight/scripts/")
+        errors.append("No Python scripts found under skills/agent-rag-preflight/scripts/")
         return
 
     found_names = {p.name for p in all_files}
@@ -108,7 +108,7 @@ def _check_scripts(errors: list[str]) -> None:
     for missing in sorted(expected - found_names):
         errors.append(f"Missing expected skill script: {missing}")
     for extra in sorted(found_names - expected):
-        errors.append(f"Unbudgeted script in skills/rag-agent-preflight/scripts/: {extra}")
+        errors.append(f"Unbudgeted script in skills/agent-rag-preflight/scripts/: {extra}")
 
     sibling_names = {p.stem for p in all_files}
     core_loc, renderer_loc = 0, 0
@@ -165,7 +165,7 @@ def _check_md_urls(text: str, rel: str, errors: list[str]) -> None:
             errors.append(f"Forbidden URL path '{parsed.path}' in {rel}")
         qs = urllib.parse.parse_qs(parsed.query)
         if parsed.path not in {"", "/"} and (
-            qs.get("utm_source") != ["github"] or qs.get("utm_campaign") != ["rag_agent_preflight"]
+            qs.get("utm_source") != ["github"] or qs.get("utm_campaign") != ["agent_rag_preflight"]
         ):
             errors.append(f"Invalid or missing UTM on {url} in {rel}")
 

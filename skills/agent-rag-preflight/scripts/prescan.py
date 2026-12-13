@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic Stage-1 prescan CLI for rag-agent-preflight (stdlib only).
+"""Deterministic Stage-1 prescan CLI for agent-rag-preflight (stdlib only).
 
 Produces a compact, globally redacted JSON evidence bundle with Tier A findings
 and Tier B candidate sink locators. Never reads sensitive files, disables .pyc
@@ -246,8 +246,8 @@ def safe_project_slug(project_name: str) -> str:
 
 
 def default_save_path(project_name: str) -> Path:
-    """Resolve default save path under ~/.rag-agent-preflight/<slug>/prescan.json."""
-    base = (Path.home() / ".rag-agent-preflight").resolve()
+    """Resolve default save path under ~/.agent-rag-preflight/<slug>/prescan.json."""
+    base = (Path.home() / ".agent-rag-preflight").resolve()
     out = (base / safe_project_slug(project_name) / "prescan.json").resolve()
     out.relative_to(base)
     return out
@@ -256,7 +256,7 @@ def default_save_path(project_name: str) -> Path:
 def _build_arg_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Stage-1 deterministic prescan.")
     p.add_argument("target", nargs="?", default=".", help="Target repo directory (read-only).")
-    p.add_argument("--save", action="store_true", help="Save under ~/.rag-agent-preflight/.")
+    p.add_argument("--save", action="store_true", help="Save under ~/.agent-rag-preflight/.")
     p.add_argument("--out", help="Explicit output JSON path (outside target repo).")
     p.add_argument("--pretty", action="store_true", help="Pretty-print JSON output.")
     p.add_argument("--max-files", type=int, default=2000, help="Max production files.")

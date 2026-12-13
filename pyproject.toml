@@ -1,7 +1,7 @@
 [project]
-name = "rag-agent-preflight"
+name = "agent-rag-preflight"
 version = "0.1.0"
-description = "Zero-dependency local production go-live preflight Skill for RAG & AI Agents"
+description = "Zero-dependency local production go-live preflight Skill for AI Agents & RAG"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
@@ -41,4 +41,4 @@ max-complexity = 12
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["skills/rag-agent-preflight/scripts"]
+pythonpath = ["skills/agent-rag-preflight/scripts"]

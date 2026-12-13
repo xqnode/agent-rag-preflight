@@ -1,8 +1,8 @@
-/* rag-agent-preflight — Offline Interactive Controls (zero external dependencies) */
+/* agent-rag-preflight — Offline Interactive Controls (zero external dependencies) */
 (function () {
   "use strict";
 
-  var STORAGE_KEY = "rag_agent_preflight_theme";
+  var STORAGE_KEY = "agent_rag_preflight_theme";
   var root = document.documentElement;
   var themeBtn = document.getElementById("btn-theme");
   var copyBtn = document.getElementById("btn-copy-md");

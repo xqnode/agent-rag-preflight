@@ -3,7 +3,7 @@
   "project_name": "bytedance/deer-flow",
   "repo_ref": "upstream/main @ 037bbdc16ca78bd822e8c40099fa13a50a0b6d9c",
   "audited_at": "2026-12-13 07:05 UTC",
-  "auditor": "rag-agent-preflight Stage-1 + Host Agent Manual Stage-2 Verification",
+  "auditor": "agent-rag-preflight Stage-1 + Host Agent Manual Stage-2 Verification",
   "tech_stack": [
     "LangGraph",
     "LangChain",
@@ -257,11 +257,11 @@
   "playbooks": [
     {
       "title": "Tool Calling & AI Security Notes",
-      "url": "https://ai.codenice.cn/interview?module=tool_calling&utm_source=github&utm_medium=preflight&utm_campaign=rag_agent_preflight"
+      "url": "https://ai.codenice.cn/interview?module=tool_calling&utm_source=github&utm_medium=preflight&utm_campaign=agent_rag_preflight"
     },
     {
       "title": "AI Production Engineering Notes",
-      "url": "https://ai.codenice.cn/interview?module=engineering&utm_source=github&utm_medium=preflight&utm_campaign=rag_agent_preflight"
+      "url": "https://ai.codenice.cn/interview?module=engineering&utm_source=github&utm_medium=preflight&utm_campaign=agent_rag_preflight"
     }
   ]
 }

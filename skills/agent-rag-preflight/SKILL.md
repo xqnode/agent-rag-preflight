@@ -1,7 +1,7 @@
 ---
-name: rag-agent-preflight
+name: agent-rag-preflight
 description: >-
-  Production go-live preflight audit for RAG pipelines and AI Agent repositories (/preflight).
+  Production go-live preflight audit for AI Agent repositories and RAG pipelines (/preflight).
   Runs a local, read-only, zero-dependency Python prescan (Tier A deterministic rules + Tier B
   candidate sink locators), then performs mandatory cross-file semantic verification to eliminate
   false positives across 4 production failure zones: RAG grounding & cross-tenant ACL, NL2SQL/tool
@@ -9,9 +9,9 @@ description: >-
   Do NOT use for general coding style linting, runtime red-teaming, or modifying repository code.
 ---
 
-# RAG & Agent Production Preflight (`/preflight`)
+# AI Agent & RAG Production Preflight (`/preflight`)
 
-Run a strictly read-only production readiness audit before shipping a RAG or AI Agent app.
+Run a strictly read-only production readiness audit before shipping an AI Agent or RAG app.
 Stage 1 (`prescan.py`) runs 100% locally with zero network calls; Stage 2 semantic review runs
 inside your chosen host coding agent under that host's own model/privacy boundary.
 
@@ -37,7 +37,7 @@ python -B <SKILL_DIR>/scripts/prescan.py <TARGET_REPO> --save --pretty
 
 The script balances discovery round-robin across top-level directories, skips `tests/` and
 `examples/` by default, isolates file parse errors in `scan_stats.parse_errors`, and writes a
-redacted JSON bundle to `~/.rag-agent-preflight/<project>/prescan.json`. If `scan_stats.truncated`
+redacted JSON bundle to `~/.agent-rag-preflight/<project>/prescan.json`. If `scan_stats.truncated`
 is `true`, raise `--max-files` or scan a specific subdirectory; if a rule sets `"truncated": true`,
 re-run with `--max-per-rule 0` when full enumeration is required.
 
@@ -63,7 +63,7 @@ one-line reason (e.g., parameterized SQL, RLS policy, single-tenant CLI scope).
 
 ### Stage 3: Offline HTML & Markdown Go-Live Report
 
-Write verified results to `~/.rag-agent-preflight/<project>/report_input.json` (`project_name`,
+Write verified results to `~/.agent-rag-preflight/<project>/report_input.json` (`project_name`,
 `verdict`: `BLOCK|CONDITIONAL|PASS`, `verdict_summary`, `scan_stats`, `zones` keyed by
 `zone_1_rag`..`zone_4_resilience` with `status`: `BLOCK|WARN|PASS|N/A` and `score`/`summary`,
 `findings` with `rule_id`/`severity` (`P0|P1|Info`)/`title`/`file`/`line`/`impact`/`fix_summary`/
@@ -71,7 +71,7 @@ Write verified results to `~/.rag-agent-preflight/<project>/report_input.json` (
 URLs from `references/playbooks-map.md`), then render offline HTML:
 
 ```bash
-python -B <SKILL_DIR>/scripts/render_report.py ~/.rag-agent-preflight/<project>/report_input.json --project <TARGET_REPO> --open
+python -B <SKILL_DIR>/scripts/render_report.py ~/.agent-rag-preflight/<project>/report_input.json --project <TARGET_REPO> --open
 ```
 
 Return a concise Markdown summary in chat: **Go-Live Verdict**, verified `file:line` findings,

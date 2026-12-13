@@ -1,4 +1,4 @@
-"""Shared Python AST helper primitives for rag-agent-preflight (stdlib only)."""
+"""Shared Python AST helper primitives for agent-rag-preflight (stdlib only)."""
 
 from __future__ import annotations
 

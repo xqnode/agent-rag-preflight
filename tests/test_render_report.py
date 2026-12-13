@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPTS_DIR = ROOT / "skills" / "rag-agent-preflight" / "scripts"
+SCRIPTS_DIR = ROOT / "skills" / "agent-rag-preflight" / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
@@ -124,17 +124,17 @@ def _sample_report_input() -> dict:
         "playbooks": [
             {
                 "title": "RAG Engineering Guide",
-                "url": "https://ai.codenice.cn/interview?module=rag&utm_source=github&utm_medium=preflight&utm_campaign=rag_agent_preflight",
+                "url": "https://ai.codenice.cn/interview?module=rag&utm_source=github&utm_medium=preflight&utm_campaign=agent_rag_preflight",
             },
             {"title": "Bad JS Link", "url": "javascript:alert(1)"},
             {"title": "Insecure HTTP", "url": "http://example.com/nope"},
             {
                 "title": "Tool Security Notes",
-                "url": "https://ai.codenice.cn/interview?module=tool_calling&utm_source=github&utm_medium=preflight&utm_campaign=rag_agent_preflight",
+                "url": "https://ai.codenice.cn/interview?module=tool_calling&utm_source=github&utm_medium=preflight&utm_campaign=agent_rag_preflight",
             },
             {
                 "title": "Extra Third Link Dropped",
-                "url": "https://ai.codenice.cn/tutorials?utm_source=github&utm_medium=preflight&utm_campaign=rag_agent_preflight",
+                "url": "https://ai.codenice.cn/tutorials?utm_source=github&utm_medium=preflight&utm_campaign=agent_rag_preflight",
             },
         ],
     }
@@ -368,7 +368,7 @@ class TestRenderReport(unittest.TestCase):
                 self.assertEqual(rc_ext, 2)
                 self.assertFalse((target / "report.html").exists())
 
-            # Default save writes to mocked HOME/.rag-agent-preflight/<slug>/report.html + --open.
+            # Default save writes to mocked HOME/.agent-rag-preflight/<slug>/report.html + --open.
             fake_home = base / "fake_home"
             fake_home.mkdir()
             buf = io.StringIO()
@@ -379,7 +379,7 @@ class TestRenderReport(unittest.TestCase):
             ):
                 rc_ok = render_report.main([str(in_file), "--project", str(target), "--open"])
             self.assertEqual(rc_ok, 0)
-            out_html = fake_home / ".rag-agent-preflight" / "vulnerable-rag-agent" / "report.html"
+            out_html = fake_home / ".agent-rag-preflight" / "vulnerable-rag-agent" / "report.html"
             self.assertTrue(out_html.is_file())
             mock_open.assert_called_once_with(out_html.resolve().as_uri())
             parsed_out = json.loads(buf.getvalue())
@@ -464,7 +464,7 @@ class TestRenderReport(unittest.TestCase):
                 },
                 {
                     "title": "Userinfo",
-                    "url": "https://user@ai.codenice.cn/interview?module=rag&utm_source=github&utm_medium=preflight&utm_campaign=rag_agent_preflight",
+                    "url": "https://user@ai.codenice.cn/interview?module=rag&utm_source=github&utm_medium=preflight&utm_campaign=agent_rag_preflight",
                 },
             ],
         }
@@ -570,7 +570,7 @@ class TestRenderReport(unittest.TestCase):
             self.assertIn("Failed to parse input JSON", buf.getvalue())
 
         # F4 + F5 + F6 + F7 + F9 + F11 + F12: Fail-closed severity/zone/score/verdict & MD/playbook.
-        canon_url = "https://ai.codenice.cn/interview?module=rag&utm_source=github&utm_medium=preflight&utm_campaign=rag_agent_preflight"
+        canon_url = "https://ai.codenice.cn/interview?module=rag&utm_source=github&utm_medium=preflight&utm_campaign=agent_rag_preflight"
         edge = {
             "project_name": "![beacon](https://evil.example/x.png)",
             "verdict": "PASS",

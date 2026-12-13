@@ -1,4 +1,4 @@
-"""Unit and regression tests for rag-agent-preflight Stage-1 prescan."""
+"""Unit and regression tests for agent-rag-preflight Stage-1 prescan."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-SCRIPTS_DIR = ROOT / "skills" / "rag-agent-preflight" / "scripts"
+SCRIPTS_DIR = ROOT / "skills" / "agent-rag-preflight" / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
@@ -150,14 +150,14 @@ class TestPreflightPrescan(unittest.TestCase):
                 rc_missing = prescan.main([str(Path(tmp) / "no-such-dir")])
             self.assertEqual(rc_missing, 1)
 
-            # --save writes outside target into mocked HOME/.rag-agent-preflight/
+            # --save writes outside target into mocked HOME/.agent-rag-preflight/
             fake_home = Path(tmp) / "fake_home"
             fake_home.mkdir()
             buf = io.StringIO()
             with mock.patch.object(Path, "home", return_value=fake_home), redirect_stdout(buf):
                 rc_save = prescan.main([str(target), "--save"])
             self.assertEqual(rc_save, 0)
-            self.assertTrue((fake_home / ".rag-agent-preflight" / "repo" / "prescan.json").exists())
+            self.assertTrue((fake_home / ".agent-rag-preflight" / "repo" / "prescan.json").exists())
 
             # P0-01: Extended-length Windows path alias (\\?\) must still be blocked.
             if os.name == "nt":

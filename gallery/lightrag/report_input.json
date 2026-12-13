@@ -3,7 +3,7 @@
   "project_name": "HKUDS/LightRAG",
   "repo_ref": "upstream/main @ ff0190dc396720bce9c3cdf63be1da2e44ff0a43",
   "audited_at": "2026-12-13 07:05 UTC",
-  "auditor": "rag-agent-preflight Stage-1 + Host Agent Manual Stage-2 Verification",
+  "auditor": "agent-rag-preflight Stage-1 + Host Agent Manual Stage-2 Verification",
   "tech_stack": [
     "FastAPI",
     "PostgreSQL",
@@ -234,11 +234,11 @@
   "playbooks": [
     {
       "title": "RAG Engineering Guide & Checklist",
-      "url": "https://ai.codenice.cn/interview?module=rag&utm_source=github&utm_medium=preflight&utm_campaign=rag_agent_preflight"
+      "url": "https://ai.codenice.cn/interview?module=rag&utm_source=github&utm_medium=preflight&utm_campaign=agent_rag_preflight"
     },
     {
       "title": "Agent Architecture & Guardrails",
-      "url": "https://ai.codenice.cn/interview?module=agent_arch&utm_source=github&utm_medium=preflight&utm_campaign=rag_agent_preflight"
+      "url": "https://ai.codenice.cn/interview?module=agent_arch&utm_source=github&utm_medium=preflight&utm_campaign=agent_rag_preflight"
     }
   ]
 }

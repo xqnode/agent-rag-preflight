@@ -381,7 +381,7 @@ def render_footer(playbooks: list[dict[str, str]]) -> str:
     links_html = f'<div class="playbook-links">{"".join(links)}</div>' if links else ""
     return (
         '<footer class="footer-bar">'
-        "<span>Generated locally by rag-agent-preflight · Python stdlib only · "
+        "<span>Generated locally by agent-rag-preflight · Python stdlib only · "
         "Zero network calls · Redacted output</span>"
         f"{links_html}</footer>"
     )

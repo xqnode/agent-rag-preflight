@@ -1,4 +1,4 @@
-"""Tier A high-confidence Python AST rules for rag-agent-preflight (stdlib only)."""
+"""Tier A high-confidence Python AST rules for agent-rag-preflight (stdlib only)."""
 
 from __future__ import annotations
 
