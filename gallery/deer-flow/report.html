@@ -1,0 +1,1407 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%274%27 fill=%27%23145369%27/%3E%3Cpath d=%27M4.5 8.5l2.3 2.3L11.8 5.5%27 stroke=%27%23f7f8f6%27 stroke-width=%272%27 fill=%27none%27 stroke-linecap=%27round%27/%3E%3C/svg%3E">
+<title>bytedance/deer-flow · Production Preflight (CONDITIONAL)</title>
+<style>
+/* rag-agent-preflight — Offline Production Preflight Report Stylesheet
+ * Palette: Archival Mineral Slate (Light) / Flight-Deck Low-Glare Slate (Dark)
+ * Layout discipline: Tonal surface elevation, zero card borders, zero left stripes, zero horizontal rules.
+ */
+
+:root {
+  --bg: #eceeeb;
+  --surface: #f7f8f6;
+  --surface-alt: #e4e7e2;
+  --surface-code: #e8ebe6;
+  --surface-hover: #dfe3dd;
+  --ink: #121716;
+  --ink-2: #3d4845;
+  --ink-3: #4f5c58;
+  --accent: #145369;
+  --accent-soft: #dcebf0;
+  --accent-ink: #0f4254;
+  --control-bg: #f7f8f6;
+  --control-line: #c7ceca;
+  --table-line: #d4dad5;
+  --bar-track: #d6dcd7;
+
+  --p0-ink: #a61b1b;
+  --p0-soft: #f9e4e2;
+  --p0-stamp-bg: #a61b1b;
+  --p0-stamp-ink: #fff8f7;
+
+  --p1-ink: #924600;
+  --p1-soft: #f9ecd8;
+  --p1-stamp-bg: #9c4d00;
+  --p1-stamp-ink: #fffaf2;
+
+  --pass-ink: #0d6644;
+  --pass-soft: #dff2e9;
+  --pass-stamp-bg: #0e6544;
+  --pass-stamp-ink: #f4fcf8;
+
+  --info-ink: #224d78;
+  --info-soft: #e1ecf6;
+
+  --line-hit-bg: #f6dcd9;
+  --diff-bad-head: #f7dfdc;
+  --diff-good-head: #daf0e5;
+
+  --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", "SFMono-Regular", Menlo,
+    Consolas, monospace;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+}
+
+:root[data-theme="dark"] {
+  --bg: #0d1112;
+  --surface: #141a1c;
+  --surface-alt: #1b2326;
+  --surface-code: #101618;
+  --surface-hover: #212b2f;
+  --ink: #e8eeec;
+  --ink-2: #a8b6b2;
+  --ink-3: #7d8d88;
+  --accent: #5cb3cf;
+  --accent-soft: #17303a;
+  --accent-ink: #8fd4ea;
+  --control-bg: #182023;
+  --control-line: #2e3b40;
+  --table-line: #243034;
+  --bar-track: #253034;
+
+  --p0-ink: #ff8e85;
+  --p0-soft: #36191a;
+  --p0-stamp-bg: #9e1e20;
+  --p0-stamp-ink: #fff5f4;
+
+  --p1-ink: #f5ba67;
+  --p1-soft: #332411;
+  --p1-stamp-bg: #984e07;
+  --p1-stamp-ink: #fff8ed;
+
+  --pass-ink: #63d4a6;
+  --pass-soft: #112d23;
+  --pass-stamp-bg: #116244;
+  --pass-stamp-ink: #eefcf6;
+
+  --info-ink: #82b8e8;
+  --info-soft: #162838;
+
+  --line-hit-bg: #3b1d1e;
+  --diff-bad-head: #351a1b;
+  --diff-good-head: #122d23;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--bg);
+  padding: 12px 24px;
+}
+
+.topbar-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.brand-group {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.brand-mark {
+  font-weight: 750;
+  font-size: 14px;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+.brand-sep {
+  color: var(--ink-3);
+}
+
+.brand-project {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--control-line);
+  background: var(--control-bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.btn:hover {
+  background: var(--surface-hover);
+}
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #f7fbfc;
+}
+
+:root[data-theme="dark"] .btn-primary {
+  color: #0b1417;
+}
+
+.btn-primary:hover {
+  filter: brightness(1.06);
+  background: var(--accent);
+}
+
+.page {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 8px 24px 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+
+/* ---------- Hero Release Gate Banner ---------- */
+.gate-hero {
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  padding: 26px 28px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(260px, 0.95fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.verdict-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.verdict-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.verdict-stamp.is-block {
+  background: var(--p0-stamp-bg);
+  color: var(--p0-stamp-ink);
+}
+
+.verdict-stamp.is-conditional {
+  background: var(--p1-stamp-bg);
+  color: var(--p1-stamp-ink);
+}
+
+.verdict-stamp.is-pass {
+  background: var(--pass-stamp-bg);
+  color: var(--pass-stamp-ink);
+}
+
+.verdict-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.repo-ref {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-2);
+  background: var(--surface-alt);
+  padding: 4px 9px;
+  border-radius: var(--radius-sm);
+}
+
+.hero-title {
+  margin: 0 0 8px;
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+
+.hero-summary {
+  margin: 0 0 16px;
+  max-width: 66ch;
+  color: var(--ink-2);
+  font-size: 14.5px;
+}
+
+.meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.meta-tag {
+  font-size: 12px;
+  color: var(--ink-2);
+  background: var(--surface-alt);
+  padding: 3px 9px;
+  border-radius: var(--radius-sm);
+}
+
+.telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.telemetry-tile {
+  background: var(--surface-alt);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+}
+
+.telemetry-val {
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.telemetry-val.tone-p0 {
+  color: var(--p0-ink);
+}
+
+.telemetry-val.tone-p1 {
+  color: var(--p1-ink);
+}
+
+.telemetry-val.tone-pass {
+  color: var(--pass-ink);
+}
+
+.telemetry-lbl {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+.telemetry-sub {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+/* ---------- Section Headings ---------- */
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.section-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 750;
+  letter-spacing: -0.015em;
+}
+
+.section-note {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+/* ---------- 4-Zone Production Readiness Matrix ---------- */
+.zone-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.zone-tile {
+  appearance: none;
+  border: none;
+  text-align: left;
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: var(--radius-md);
+  padding: 18px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  cursor: pointer;
+  font-family: var(--sans);
+  transition: background-color 140ms ease;
+}
+
+.zone-tile:hover {
+  background: var(--surface-hover);
+}
+
+.zone-tile.is-selected {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.zone-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.zone-code {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-3);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pill-p0 {
+  background: var(--p0-soft);
+  color: var(--p0-ink);
+}
+
+.pill-p1 {
+  background: var(--p1-soft);
+  color: var(--p1-ink);
+}
+
+.pill-pass {
+  background: var(--pass-soft);
+  color: var(--pass-ink);
+}
+
+.pill-info {
+  background: var(--info-soft);
+  color: var(--info-ink);
+}
+
+.pill-muted {
+  background: var(--surface-alt);
+  color: var(--ink-2);
+}
+
+.zone-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  min-height: 2.6em;
+}
+
+.zone-score-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.zone-score {
+  font-size: 24px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.zone-score-max {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.zone-counts {
+  font-size: 12px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.zone-bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bar-track);
+  overflow: hidden;
+}
+
+.zone-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.zone-bar-fill.tone-p0 {
+  background: var(--p0-ink);
+}
+
+.zone-bar-fill.tone-p1 {
+  background: var(--p1-ink);
+}
+
+.zone-bar-fill.tone-pass {
+  background: var(--pass-ink);
+}
+
+.zone-bar-fill.tone-muted {
+  background: var(--ink-3);
+}
+
+.zone-summary {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  line-height: 1.45;
+}
+
+/* ---------- Top 3 Pre-Launch Actions ---------- */
+.actions-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.action-card {
+  background: var(--surface);
+  border-radius: var(--radius-md);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.action-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.action-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.action-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.action-loc {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-2);
+  background: var(--surface-alt);
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  align-self: flex-start;
+  overflow-wrap: anywhere;
+}
+
+.action-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+  flex: 1;
+}
+
+.action-jump {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+/* ---------- Findings Controls & Ledger ---------- */
+.filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.filter-groups {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.chip-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.chip-btn {
+  appearance: none;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--control-line);
+  background: var(--control-bg);
+  color: var(--ink-2);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chip-btn:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.chip-btn.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #f7fbfc;
+}
+
+:root[data-theme="dark"] .chip-btn.is-active {
+  color: #0b1417;
+}
+
+.filter-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.search-input {
+  width: 220px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--control-line);
+  background: var(--control-bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 12.5px;
+}
+
+.search-input::placeholder {
+  color: var(--ink-3);
+}
+
+.findings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.finding-item {
+  background: var(--surface);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.finding-item[hidden] {
+  display: none;
+}
+
+.finding-head {
+  list-style: none;
+  cursor: pointer;
+  padding: 15px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.finding-head::-webkit-details-marker {
+  display: none;
+}
+
+.finding-head:hover {
+  background: var(--surface-hover);
+}
+
+.finding-head-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1;
+}
+
+.rule-code {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--surface-alt);
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+}
+
+.finding-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.finding-head-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.loc-pill {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-2);
+  background: var(--surface-alt);
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+
+.chevron {
+  width: 16px;
+  height: 16px;
+  color: var(--ink-3);
+  flex-shrink: 0;
+  transition: transform 160ms ease;
+}
+
+.finding-item[open] .chevron {
+  transform: rotate(180deg);
+}
+
+.finding-body {
+  padding: 4px 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.finding-notes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.note-box {
+  background: var(--surface-alt);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+}
+
+.note-box:nth-child(3):last-child {
+  grid-column: 1 / -1;
+}
+
+.note-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-3);
+  margin-bottom: 4px;
+}
+
+.note-text {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink);
+  max-width: 72ch;
+}
+
+.code-block {
+  background: var(--surface-code);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.code-header {
+  padding: 7px 12px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-2);
+  background: var(--surface-alt);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.code-header.is-before {
+  background: var(--diff-bad-head);
+  color: var(--p0-ink);
+}
+
+.code-header.is-after {
+  background: var(--diff-good-head);
+  color: var(--pass-ink);
+}
+
+.code-pre {
+  margin: 0;
+  padding: 10px 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-x: auto;
+  tab-size: 4;
+}
+
+.code-plain {
+  padding: 12px 14px;
+  white-space: pre;
+}
+
+.code-line {
+  display: flex;
+  gap: 12px;
+  padding: 1px 14px;
+  white-space: pre;
+  min-width: max-content;
+}
+
+.code-line.is-hit {
+  background: var(--line-hit-bg);
+}
+
+.ln {
+  min-width: 34px;
+  text-align: right;
+  color: var(--ink-3);
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.diff-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.empty-state {
+  background: var(--surface);
+  border-radius: var(--radius-md);
+  padding: 24px;
+  text-align: center;
+  color: var(--ink-2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.empty-state[hidden] {
+  display: none;
+}
+
+/* ---------- Audit Trail Tables ---------- */
+.trail-block {
+  background: var(--surface);
+  border-radius: var(--radius-md);
+  padding: 18px 20px;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.ledger-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.ledger-table th {
+  text-align: left;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-3);
+  padding: 8px 10px 10px 0;
+  border-bottom: 1px solid var(--table-line);
+  white-space: nowrap;
+}
+
+.ledger-table td {
+  padding: 10px 12px 10px 0;
+  border-bottom: 1px solid var(--table-line);
+  vertical-align: top;
+  color: var(--ink-2);
+}
+
+.ledger-table tr:last-child td {
+  border-bottom: none;
+}
+
+.mono-cell {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Footer ---------- */
+.footer-bar {
+  background: var(--surface);
+  border-radius: var(--radius-md);
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+.playbook-links {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.playbook-links a {
+  font-weight: 600;
+}
+
+/* ---------- Responsive Breakpoints ---------- */
+@media (max-width: 1020px) {
+  .gate-hero {
+    grid-template-columns: 1fr;
+  }
+
+  .zone-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 860px) {
+  .actions-grid,
+  .finding-notes,
+  .diff-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    padding: 10px 14px;
+  }
+
+  .page {
+    padding: 6px 14px 40px;
+    gap: 24px;
+  }
+
+  .gate-hero {
+    padding: 18px 16px;
+  }
+
+  .hero-title {
+    font-size: 21px;
+  }
+
+  .zone-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .zone-name {
+    min-height: auto;
+  }
+
+  .ledger-table thead {
+    display: none;
+  }
+
+  .ledger-table,
+  .ledger-table tbody,
+  .ledger-table tr,
+  .ledger-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .ledger-table tr {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--table-line);
+  }
+
+  .ledger-table tr:last-child {
+    border-bottom: none;
+  }
+
+  .ledger-table td {
+    border-bottom: none;
+    padding: 3px 0;
+  }
+
+  .finding-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .finding-head-meta {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .search-input {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
+}
+
+@media print {
+  :root,
+  :root[data-theme="dark"] {
+    --bg: #ffffff;
+    --surface: #f7f8f6;
+    --surface-alt: #eceeeb;
+    --surface-code: #f1f3f0;
+    --ink: #121716;
+    --ink-2: #3d4845;
+    --ink-3: #5b6763;
+  }
+
+  .topbar-actions,
+  .filter-bar,
+  .action-jump {
+    display: none !important;
+  }
+
+  .topbar {
+    position: static;
+  }
+
+  .finding-item {
+    break-inside: avoid;
+  }
+}
+
+</style>
+</head>
+<body>
+<header class="topbar"><div class="topbar-inner"><div class="brand-group"><span class="brand-mark">rag-agent-preflight</span><span class="brand-sep">/</span><span class="brand-project">bytedance/deer-flow</span></div><div class="topbar-actions"><button type="button" id="btn-copy-md" class="btn btn-primary">Copy Markdown</button><button type="button" id="btn-theme" class="btn" aria-pressed="false">Dark theme</button></div></div></header>
+<main class="page">
+<section class="gate-hero" aria-label="Go-Live Verdict"><div><div class="verdict-row"><span class="verdict-stamp is-conditional"><span class="verdict-dot" aria-hidden="true"></span>CONDITIONAL · REVIEW REQUIRED</span><span class="repo-ref">upstream/main @ 037bbdc16ca78bd822e8c40099fa13a50a0b6d9c</span></div><h1 class="hero-title">bytedance/deer-flow</h1><p class="hero-summary">Default OSS Setup vs Enterprise Production Gap: 0 P0 blockers (strong built-in auth, parameterized SQL, SSE on_disconnect=&#x27;cancel&#x27; cleanup, and recursion_limit=100). 4 P1 enterprise hardening gaps stem from single-node local defaults (InMemorySaver, hitl_approval disabled, LocalSandboxProvider, token_budget disabled).</p><div class="meta-strip"><span class="meta-tag">Audited 2026-12-13 07:05 UTC</span><span class="meta-tag">Verifier: rag-agent-preflight Stage-1 + Host Agent Manual Stage-2 Verification</span><span class="meta-tag">LangGraph</span><span class="meta-tag">LangChain</span><span class="meta-tag">FastAPI</span><span class="meta-tag">SQLAlchemy</span><span class="meta-tag">PostgreSQL</span><span class="meta-tag">Redis</span><span class="meta-tag">OpenAI SDK</span><span class="meta-tag">Anthropic SDK</span></div></div><div class="telemetry-grid"><div class="telemetry-tile"><div class="telemetry-val ">0</div><div class="telemetry-lbl">P0 Blockers</div><div class="telemetry-sub">Resolve before launch</div></div><div class="telemetry-tile"><div class="telemetry-val tone-p1">4</div><div class="telemetry-lbl">P1 Warnings</div><div class="telemetry-sub">Fix or track owner</div></div><div class="telemetry-tile"><div class="telemetry-val tone-pass">11</div><div class="telemetry-lbl">Dismissed FPs</div><div class="telemetry-sub">Stage-2 safe</div></div><div class="telemetry-tile"><div class="telemetry-val ">1827</div><div class="telemetry-lbl">Production Files</div><div class="telemetry-sub">2351 non-prod skipped</div></div></div></section>
+<section aria-labelledby="zones-heading"><div class="section-head"><h2 id="zones-heading" class="section-title">4-Zone Production Readiness</h2><p class="section-note">Select any zone to filter verified findings below</p></div><div class="zone-grid"><button type="button" class="zone-tile" data-zone="zone_1_rag" aria-pressed="false" title="Filter findings by RAG Grounding &amp; Cross-Tenant ACL"><div class="zone-top"><span class="zone-code">Z1</span><span class="pill pill-pass">PASS</span></div><div class="zone-name">RAG Grounding &amp; Cross-Tenant ACL</div><div class="zone-score-row"><span class="zone-score">92<span class="zone-score-max"> / 100</span></span><span class="zone-counts">1 Info</span></div><div class="zone-bar"><div class="zone-bar-fill tone-pass" style="width:92%"></div></div><p class="zone-summary">Core gateway enforces authenticated user_id scoping on threads and knowledge search_scoped; minor Info note for custom providers omitting search_scoped and local self-registration default.</p></button><button type="button" class="zone-tile" data-zone="zone_2_tools" aria-pressed="false" title="Filter findings by NL2SQL &amp; Tool Write Safety"><div class="zone-top"><span class="zone-code">Z2</span><span class="pill pill-p1">WARN</span></div><div class="zone-name">NL2SQL &amp; Tool Write Safety</div><div class="zone-score-row"><span class="zone-score">65<span class="zone-score-max"> / 100</span></span><span class="zone-counts">2 P1</span></div><div class="zone-bar"><div class="zone-bar-fill tone-p1" style="width:65%"></div></div><p class="zone-summary">All 17 static SQL hits verified safe (quoted/parameterized); enterprise gap is default hitl_approval.enabled=False and config.example.yaml LocalSandboxProvider.</p></button><button type="button" class="zone-tile" data-zone="zone_3_cost" aria-pressed="false" title="Filter findings by Cost, Prompt Cache &amp; Loop Fuses"><div class="zone-top"><span class="zone-code">Z3</span><span class="pill pill-p1">WARN</span></div><div class="zone-name">Cost, Prompt Cache &amp; Loop Fuses</div><div class="zone-score-row"><span class="zone-score">65<span class="zone-score-max"> / 100</span></span><span class="zone-counts">1 P1</span></div><div class="zone-bar"><div class="zone-bar-fill tone-p1" style="width:65%"></div></div><p class="zone-summary">recursion_limit=100 and date-reminder prefix preservation are active; per-run token_budget defaults to disabled and request_admission is process-local RPM only.</p></button><button type="button" class="zone-tile" data-zone="zone_4_resilience" aria-pressed="false" title="Filter findings by Crash Recovery &amp; SSE Resilience"><div class="zone-top"><span class="zone-code">Z4</span><span class="pill pill-p1">WARN</span></div><div class="zone-name">Crash Recovery &amp; SSE Resilience</div><div class="zone-score-row"><span class="zone-score">65<span class="zone-score-max"> / 100</span></span><span class="zone-counts">1 P1</span></div><div class="zone-bar"><div class="zone-bar-fill tone-p1" style="width:65%"></div></div><p class="zone-summary">SSE sse_consumer cleanly enforces on_disconnect=&#x27;cancel&#x27; and all HTTP calls set per-request timeouts; default database.backend=&#x27;memory&#x27; uses InMemorySaver.</p></button></div></section>
+<section aria-labelledby="actions-heading"><div class="section-head"><h2 id="actions-heading" class="section-title">Top 3 Pre-Launch Actions</h2><p class="section-note">Ordered by production blast radius and launch gate impact</p></div><div class="actions-grid"><article class="action-card"><div class="action-top"><span class="action-num">1</span><h3 class="action-title">Switch persistence backend from memory to PostgreSQL</h3></div><div class="action-loc">R13 · backend/packages/harness/deerflow/config/database_config.py:144</div><p class="action-desc">Set database.backend: postgres with $DEER_FLOW_POSTGRES_URL so checkpoints, threads, and HITL approvals survive restarts and scale across workers.</p><button type="button" class="btn action-jump" data-jump-finding="finding-04">Inspect finding</button></article><article class="action-card"><div class="action-top"><span class="action-num">2</span><h3 class="action-title">Enable HITL tool approval and isolated sandbox provider</h3></div><div class="action-loc">R06 · backend/packages/harness/deerflow/config/hitl_approval_config.py:11</div><p class="action-desc">Set hitl_approval.enabled: true (non_interactive: deny) and replace LocalSandboxProvider in config.yaml with AioSandboxProvider / BoxliteProvider / E2BSandboxProvider.</p><button type="button" class="btn action-jump" data-jump-finding="finding-02">Inspect finding</button></article><article class="action-card"><div class="action-top"><span class="action-num">3</span><h3 class="action-title">Turn on per-run token_budget and external gateway quotas</h3></div><div class="action-loc">R11 · backend/packages/harness/deerflow/config/token_budget_config.py:9</div><p class="action-desc">Enable token_budget.enabled: true for per-run hard stops and enforce tenant-wide dollar/TPM limits at the upstream AI gateway.</p><button type="button" class="btn action-jump" data-jump-finding="finding-03">Inspect finding</button></article></div></section>
+<section id="findings-section" aria-labelledby="findings-heading"><div class="section-head"><h2 id="findings-heading" class="section-title">Verified Findings Ledger</h2><p id="findings-count" class="section-note">5 of 5 shown</p></div><div class="filter-bar"><div class="filter-groups"><div class="chip-group" role="group" aria-label="Zones"><button type="button" class="chip-btn is-active" data-filter-zone="all" aria-pressed="true">All zones</button><button type="button" class="chip-btn" data-filter-zone="zone_1_rag" aria-pressed="false">Z1 RAG</button><button type="button" class="chip-btn" data-filter-zone="zone_2_tools" aria-pressed="false">Z2 Tools</button><button type="button" class="chip-btn" data-filter-zone="zone_3_cost" aria-pressed="false">Z3 Cost</button><button type="button" class="chip-btn" data-filter-zone="zone_4_resilience" aria-pressed="false">Z4 Resilience</button></div><div class="chip-group" role="group" aria-label="Severity"><button type="button" class="chip-btn is-active" data-filter-sev="all" aria-pressed="true">All</button><button type="button" class="chip-btn" data-filter-sev="P0" aria-pressed="false">P0</button><button type="button" class="chip-btn" data-filter-sev="P1" aria-pressed="false">P1</button><button type="button" class="chip-btn" data-filter-sev="Info" aria-pressed="false">Info</button></div></div><div class="filter-right"><input id="filter-search" class="search-input" type="search" placeholder="Filter rule, file, or keyword..." aria-label="Filter findings"><button type="button" id="btn-toggle-all" class="btn">Expand all</button></div></div><div class="findings-list"><details class="finding-item" id="finding-01" data-zone="zone_2_tools" data-sev="P1" data-search="R05 P1 Z2 Default config.example.yaml uses LocalSandboxProvider (host-process execution) config.example.yaml:1852 The default sandbox template binds deerflow.sandbox.local:LocalSandboxProvider, executing agent code/shell tools directly in the gateway host/container OS context rather than an isolated per-thread container or MicroVM. Switch sandbox.use to an isolated container or MicroVM provider (AioSandboxProvider, BoxliteProvider, or E2BSandboxProvider) for multi-user deployments." open><summary class="finding-head"><div class="finding-head-main"><span class="pill pill-p1">P1 Warning</span><span class="rule-code">R05 · Z2</span><span class="finding-title">Default config.example.yaml uses LocalSandboxProvider (host-process execution)</span></div><div class="finding-head-meta"><span class="loc-pill">config.example.yaml:1852</span><svg class="chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div></summary><div class="finding-body"><div class="finding-notes"><div class="note-box"><div class="note-label">Production impact</div><p class="note-text">The default sandbox template binds deerflow.sandbox.local:LocalSandboxProvider, executing agent code/shell tools directly in the gateway host/container OS context rather than an isolated per-thread container or MicroVM.</p></div><div class="note-box"><div class="note-label">Minimal fix</div><p class="note-text">Switch sandbox.use to an isolated container or MicroVM provider (AioSandboxProvider, BoxliteProvider, or E2BSandboxProvider) for multi-user deployments.</p></div><div class="note-box"><div class="note-label">Stage-2 cross-file verification</div><p class="note-text">Verified on upstream/main (037bbdc16). Container/MicroVM providers (AioSandboxProvider, BoxliteProvider, E2BSandboxProvider, OpenSandboxProvider) are built in and ready to configure.</p></div></div><div class="code-block"><div class="code-header"><span>Source evidence (read-only · redacted)</span><span class="mono-cell">config.example.yaml:1852</span></div><pre class="code-pre"><div class="code-line"><span class="ln">1849</span><span># Option 1: Local Sandbox (Default)</span></div><div class="code-line"><span class="ln">1850</span><span># Serves workspace file operations</span></div><div class="code-line"><span class="ln">1851</span><span>sandbox:</span></div><div class="code-line is-hit"><span class="ln">1852</span><span>  use: deerflow.sandbox.local:LocalSandboxProvider</span></div><div class="code-line"><span class="ln">1853</span><span>  # For AioSandboxProvider and VeFaaSSandboxProvider only: overlap likely</span></div><div class="code-line"><span class="ln">1854</span><span>  # sandbox work with the first model call. Disabled by default; ignored by</span></div><div class="code-line"><span class="ln">1855</span><span>  # other providers.</span></div></pre></div><div class="diff-grid"><div class="code-block"><div class="code-header is-before"><span>Before (Current pattern)</span></div><pre class="code-pre code-plain">sandbox:
+  use: deerflow.sandbox.local:LocalSandboxProvider</pre></div><div class="code-block"><div class="code-header is-after"><span>After (Minimal fix)</span></div><pre class="code-pre code-plain">sandbox:
+  use: deerflow.sandbox.aio:AioSandboxProvider
+  image: $DEER_FLOW_SANDBOX_IMAGE</pre></div></div></div></details><details class="finding-item" id="finding-02" data-zone="zone_2_tools" data-sev="P1" data-search="R06 P1 Z2 Human-in-the-Loop (HITL) tool approval is disabled by default backend/packages/harness/deerflow/config/hitl_approval_config.py:11 HitlApprovalConfig.enabled defaults to False (gateway startup explicitly logs a warning at backend/app/gateway/app.py:722). High-risk write or external side-effect tools execute autonomously without human confirmation unless explicitly enabled. Enable hitl_approval.enabled: true and list write/mutating tools under hitl_approval.tools with non_interactive: deny."><summary class="finding-head"><div class="finding-head-main"><span class="pill pill-p1">P1 Warning</span><span class="rule-code">R06 · Z2</span><span class="finding-title">Human-in-the-Loop (HITL) tool approval is disabled by default</span></div><div class="finding-head-meta"><span class="loc-pill">backend/packages/harness/deerflow/config/hitl_approval_config.py:11</span><svg class="chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div></summary><div class="finding-body"><div class="finding-notes"><div class="note-box"><div class="note-label">Production impact</div><p class="note-text">HitlApprovalConfig.enabled defaults to False (gateway startup explicitly logs a warning at backend/app/gateway/app.py:722). High-risk write or external side-effect tools execute autonomously without human confirmation unless explicitly enabled.</p></div><div class="note-box"><div class="note-label">Minimal fix</div><p class="note-text">Enable hitl_approval.enabled: true and list write/mutating tools under hitl_approval.tools with non_interactive: deny.</p></div><div class="note-box"><div class="note-label">Stage-2 cross-file verification</div><p class="note-text">Verified on upstream/main (037bbdc16). Full HITL approval engine and ApprovalStore exist in-repo and only require opt-in configuration.</p></div></div><div class="code-block"><div class="code-header"><span>Source evidence (read-only · redacted)</span><span class="mono-cell">backend/packages/harness/deerflow/config/hitl_approval_config.py:11</span></div><pre class="code-pre"><div class="code-line"><span class="ln">8</span><span>class HitlApprovalConfig(BaseModel):</span></div><div class="code-line"><span class="ln">9</span><span>    &quot;&quot;&quot;Operator-owned policy for runtime tool approval and independent review.&quot;&quot;&quot;</span></div><div class="code-line"><span class="ln">10</span><span></span></div><div class="code-line is-hit"><span class="ln">11</span><span>    enabled: bool = Field(</span></div><div class="code-line"><span class="ln">12</span><span>        default=False,</span></div><div class="code-line"><span class="ln">13</span><span>        description=&quot;Enable runtime approval of selected and unknown tools&quot;,</span></div><div class="code-line"><span class="ln">14</span><span>    )</span></div></pre></div><div class="diff-grid"><div class="code-block"><div class="code-header is-before"><span>Before (Current pattern)</span></div><pre class="code-pre code-plain">hitl_approval:
+  enabled: false</pre></div><div class="code-block"><div class="code-header is-after"><span>After (Minimal fix)</span></div><pre class="code-pre code-plain">hitl_approval:
+  enabled: true
+  non_interactive: deny
+  tools: [bash, write_file, send_message]</pre></div></div></div></details><details class="finding-item" id="finding-03" data-zone="zone_3_cost" data-sev="P1" data-search="R11 P1 Z3 Per-run token_budget enforcement is disabled by default backend/packages/harness/deerflow/config/token_budget_config.py:9 TokenBudgetConfig.enabled defaults to False (mirrored in config.example.yaml:107). While recursion_limit=100 caps super-steps, expensive tool outputs or reasoning-heavy turns can still consume unbounded tokens per run, and request_admission only enforces process-local RPM (config.example.yaml:39). Enable token_budget.enabled: true with explicit max_tokens and pair with an external AI gateway for cluster-wide tenant TPM/dollar quotas."><summary class="finding-head"><div class="finding-head-main"><span class="pill pill-p1">P1 Warning</span><span class="rule-code">R11 · Z3</span><span class="finding-title">Per-run token_budget enforcement is disabled by default</span></div><div class="finding-head-meta"><span class="loc-pill">backend/packages/harness/deerflow/config/token_budget_config.py:9</span><svg class="chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div></summary><div class="finding-body"><div class="finding-notes"><div class="note-box"><div class="note-label">Production impact</div><p class="note-text">TokenBudgetConfig.enabled defaults to False (mirrored in config.example.yaml:107). While recursion_limit=100 caps super-steps, expensive tool outputs or reasoning-heavy turns can still consume unbounded tokens per run, and request_admission only enforces process-local RPM (config.example.yaml:39).</p></div><div class="note-box"><div class="note-label">Minimal fix</div><p class="note-text">Enable token_budget.enabled: true with explicit max_tokens and pair with an external AI gateway for cluster-wide tenant TPM/dollar quotas.</p></div><div class="note-box"><div class="note-label">Stage-2 cross-file verification</div><p class="note-text">Verified on upstream/main (037bbdc16). Built-in warn_threshold (0.8) and hard_stop_threshold (1.0) middleware exists and activates once enabled.</p></div></div><div class="code-block"><div class="code-header"><span>Source evidence (read-only · redacted)</span><span class="mono-cell">backend/packages/harness/deerflow/config/token_budget_config.py:9</span></div><pre class="code-pre"><div class="code-line"><span class="ln">6</span><span>class TokenBudgetConfig(BaseModel):</span></div><div class="code-line"><span class="ln">7</span><span>    &quot;&quot;&quot;Configuration for per-run token budget enforcement.&quot;&quot;&quot;</span></div><div class="code-line"><span class="ln">8</span><span></span></div><div class="code-line is-hit"><span class="ln">9</span><span>    enabled: bool = Field(default=False, description=&quot;Whether to enable per-run token budget enforcement.&quot;)</span></div><div class="code-line"><span class="ln">10</span><span>    max_tokens: int = Field(default=200000, ge=1000, description=&quot;Maximum total tokens (input + output) allowed per run.&quot;)</span></div><div class="code-line"><span class="ln">11</span><span>    max_input_tokens: int | None = Field(default=None, ge=1, description=&quot;Optional separate limit for input tokens only.&quot;)</span></div><div class="code-line"><span class="ln">12</span><span>    max_output_tokens: int | None = Field(default=None, ge=1, description=&quot;Optional separate limit for output tokens only.&quot;)</span></div></pre></div><div class="diff-grid"><div class="code-block"><div class="code-header is-before"><span>Before (Current pattern)</span></div><pre class="code-pre code-plain">token_budget:
+  enabled: false
+  max_tokens: 200000</pre></div><div class="code-block"><div class="code-header is-after"><span>After (Minimal fix)</span></div><pre class="code-pre code-plain">token_budget:
+  enabled: true
+  max_tokens: 200000
+  warn_threshold: 0.8
+  hard_stop_threshold: 1.0</pre></div></div></div></details><details class="finding-item" id="finding-04" data-zone="zone_4_resilience" data-sev="P1" data-search="R13 P1 Z4 Default persistence backend falls back to InMemorySaver (non-persistent) backend/packages/harness/deerflow/config/database_config.py:144 Out-of-the-box config defaults database.backend to &#x27;memory&#x27;, routing checkpoints to InMemorySaver (async_provider.py:118,216). In-flight multi-step agent threads and approvals are lost on container restart and split across multi-worker replicas. Set database.backend: postgres with $DEER_FLOW_POSTGRES_URL (and Redis stream bridge for multi-worker SSE) before production deployment."><summary class="finding-head"><div class="finding-head-main"><span class="pill pill-p1">P1 Warning</span><span class="rule-code">R13 · Z4</span><span class="finding-title">Default persistence backend falls back to InMemorySaver (non-persistent)</span></div><div class="finding-head-meta"><span class="loc-pill">backend/packages/harness/deerflow/config/database_config.py:144</span><svg class="chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div></summary><div class="finding-body"><div class="finding-notes"><div class="note-box"><div class="note-label">Production impact</div><p class="note-text">Out-of-the-box config defaults database.backend to &#x27;memory&#x27;, routing checkpoints to InMemorySaver (async_provider.py:118,216). In-flight multi-step agent threads and approvals are lost on container restart and split across multi-worker replicas.</p></div><div class="note-box"><div class="note-label">Minimal fix</div><p class="note-text">Set database.backend: postgres with $DEER_FLOW_POSTGRES_URL (and Redis stream bridge for multi-worker SSE) before production deployment.</p></div><div class="note-box"><div class="note-label">Stage-2 cross-file verification</div><p class="note-text">Verified on upstream/main (037bbdc16). Both static StateGraph.compile() AST hits bind the configured checkpointer via CheckpointStateAccessor.bind(), so durability depends entirely on switching database.backend away from &#x27;memory&#x27;.</p></div></div><div class="code-block"><div class="code-header"><span>Source evidence (read-only · redacted)</span><span class="mono-cell">backend/packages/harness/deerflow/config/database_config.py:144</span></div><pre class="code-pre"><div class="code-line"><span class="ln">141</span><span></span></div><div class="code-line"><span class="ln">142</span><span></span></div><div class="code-line"><span class="ln">143</span><span>class DatabaseConfig(BaseModel):</span></div><div class="code-line is-hit"><span class="ln">144</span><span>    backend: Literal[&quot;memory&quot;, &quot;sqlite&quot;, &quot;postgres&quot;] = Field(</span></div><div class="code-line"><span class="ln">145</span><span>        default=&quot;memory&quot;,</span></div><div class="code-line"><span class="ln">146</span><span>        description=(&quot;Storage backend for both checkpointer and application data. &#x27;memory&#x27; for development (no persistence across restarts), &#x27;sqlite&#x27; for single-node deployment, &#x27;postgres&#x27; for production multi-node deployment.&quot;),</span></div><div class="code-line"><span class="ln">147</span><span>    )</span></div></pre></div><div class="diff-grid"><div class="code-block"><div class="code-header is-before"><span>Before (Current pattern)</span></div><pre class="code-pre code-plain">database:
+  backend: memory  # default: InMemorySaver + in-memory stores</pre></div><div class="code-block"><div class="code-header is-after"><span>After (Minimal fix)</span></div><pre class="code-pre code-plain">database:
+  backend: postgres
+  postgres_url: $DEER_FLOW_POSTGRES_URL</pre></div></div></div></details><details class="finding-item" id="finding-05" data-zone="zone_1_rag" data-sev="Info" data-search="R01 Info Z1 Custom knowledge providers without search_scoped() fall back to unscoped search() backend/packages/harness/deerflow/knowledge/providers.py:184 When integrating custom third-party RetrievalProviders that only implement search(query) and omit search_scoped(query, context=...), default unscoped queries bypass tenant context forwarding. Additionally, LocalAuthConfig.allow_registration defaults to True (auth_config.py:101) and unset AUTH_JWT_SECRET writes a local .jwt_secret file. Implement search_scoped() on every custom enterprise RetrievalProvider, disable local self-registration when using SSO, and inject AUTH_JWT_SECRET from a secret manager."><summary class="finding-head"><div class="finding-head-main"><span class="pill pill-info">Info</span><span class="rule-code">R01 · Z1</span><span class="finding-title">Custom knowledge providers without search_scoped() fall back to unscoped search()</span></div><div class="finding-head-meta"><span class="loc-pill">backend/packages/harness/deerflow/knowledge/providers.py:184</span><svg class="chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div></summary><div class="finding-body"><div class="finding-notes"><div class="note-box"><div class="note-label">Production impact</div><p class="note-text">When integrating custom third-party RetrievalProviders that only implement search(query) and omit search_scoped(query, context=...), default unscoped queries bypass tenant context forwarding. Additionally, LocalAuthConfig.allow_registration defaults to True (auth_config.py:101) and unset AUTH_JWT_SECRET writes a local .jwt_secret file.</p></div><div class="note-box"><div class="note-label">Minimal fix</div><p class="note-text">Implement search_scoped() on every custom enterprise RetrievalProvider, disable local self-registration when using SSO, and inject AUTH_JWT_SECRET from a secret manager.</p></div><div class="note-box"><div class="note-label">Stage-2 cross-file verification</div><p class="note-text">Verified on upstream/main (037bbdc16). Built-in thread/project stores enforce user_id scoping; this gap only applies when plugging in custom non-scoped retrieval providers or enabling public exposure.</p></div></div><div class="code-block"><div class="code-header"><span>Source evidence (read-only · redacted)</span><span class="mono-cell">backend/packages/harness/deerflow/knowledge/providers.py:184</span></div><pre class="code-pre"><div class="code-line"><span class="ln">181</span><span>    elif operation != &quot;search&quot;:</span></div><div class="code-line"><span class="ln">182</span><span>        raise ValueError(&quot;Knowledge retrieval operation is unavailable&quot;)</span></div><div class="code-line"><span class="ln">183</span><span>    else:</span></div><div class="code-line is-hit"><span class="ln">184</span><span>        result = await provider.search(query)</span></div><div class="code-line"><span class="ln">185</span><span>    # Validate provider values before they can become model-visible evidence.</span></div><div class="code-line"><span class="ln">186</span><span>    payload = result.model_dump() if isinstance(result, RetrievalResult) else result</span></div><div class="code-line"><span class="ln">187</span><span>    return RetrievalResult.model_validate(payload)</span></div></pre></div><div class="diff-grid"><div class="code-block"><div class="code-header is-before"><span>Before (Current pattern)</span></div><pre class="code-pre code-plain">class CustomKB(RetrievalProvider):
+    async def search(self, query: str) -&gt; RetrievalResult: ...</pre></div><div class="code-block"><div class="code-header is-after"><span>After (Minimal fix)</span></div><pre class="code-pre code-plain">class CustomKB(RetrievalProvider):
+    async def search_scoped(self, query: str, *, context: KnowledgeRequestContext) -&gt; RetrievalResult:
+        return await self._query_for_user(query, user_id=context.authenticated_user_id)</pre></div></div></div></details></div><div id="findings-empty" class="empty-state" hidden><span>No findings match the current filter combination.</span><button type="button" id="btn-reset-filters" class="btn">Reset filters</button></div></section>
+<section aria-labelledby="dismissed-heading"><div class="section-head"><h2 id="dismissed-heading" class="section-title">Dismissed &amp; Verified Safe</h2><p class="section-note">False positives excluded via cross-file inspection</p></div><div class="trail-block"><div class="table-wrap"><table class="ledger-table"><thead><tr><th>Rule</th><th>Location / Scope</th><th>Disposition</th><th>Stage-2 Verification Reason</th></tr></thead><tbody><tr><td class="mono-cell">R13</td><td class="mono-cell">backend/app/gateway/coordinator_agent.py:146</td><td><span class="pill pill-pass">Verified Safe</span></td><td>Factory-compiled graph receives the configured checkpointer via CheckpointStateAccessor.bind(agent, checkpointer, ...) in worker.py:1686.</td></tr><tr><td class="mono-cell">R13</td><td class="mono-cell">backend/packages/harness/deerflow/runtime/checkpoint_state.py:89</td><td><span class="pill pill-pass">Verified Safe</span></td><td>Single-node no-op mutation graph is always bound to the active checkpointer by CheckpointStateAccessor.bind() at all call sites (services.py:1876, worker.py:3747,3801).</td></tr><tr><td class="mono-cell">R15</td><td class="mono-cell">backend/app/gateway/routers/runs.py:50 &amp; thread_runs.py:1383,1687,1771</td><td><span class="pill pill-pass">Verified Safe</span></td><td>All SSE run routes delegate to sse_consumer() (services.py:3738-3874), which checks request.is_disconnected(), handles GeneratorExit/CancelledError, and cancels local runs when on_disconnect=&#x27;cancel&#x27; (default).</td></tr><tr><td class="mono-cell">R15</td><td class="mono-cell">backend/app/gateway/routers/managed_models.py:166</td><td><span class="pill pill-pass">Verified Safe</span></td><td>Bounded admin connection probe returning JSON (not SSE), guarded by asyncio.timeout(20), aclosing(probe.astream(...)), and 256-chunk / 16KB caps.</td></tr><tr><td class="mono-cell">R15</td><td class="mono-cell">backend/app/gateway/routers/subagent_batches.py:151 &amp; thread_runs.py:2170</td><td><span class="pill pill-pass">Dismissed (N/A)</span></td><td>Paginated DB NDJSON and ZIP artifact file downloads (not LLM streaming endpoints); ZIP route closes archive file via BackgroundTask.</td></tr><tr><td class="mono-cell">R16</td><td class="mono-cell">backend/app/channels/manager.py:332, github/app_auth.py:198, deepseek/tools.py:177</td><td><span class="pill pill-pass">Verified Safe</span></td><td>All three httpx.AsyncClient() sites supply explicit per-request timeouts at call sites (manager.py:4214,4416 timeout=10; app_auth.py:186 timeout=15.0; deepseek/tools.py:259-260 asyncio.timeout + timeout=options.timeout_seconds).</td></tr><tr><td class="mono-cell">R04</td><td class="mono-cell">skills/public/data-analysis/scripts/analyze.py (14 hits), archive.py:239, producer.py:20, retrieval.py:567</td><td><span class="pill pill-pass">Dismissed (FP)</span></td><td>All 17 SQL sites either double-quote identifiers via _quote_identifier()/identifier_preparer.quote() or bind all user/runtime values through ? placeholders.</td></tr><tr><td class="mono-cell">R07</td><td class="mono-cell">docker-compose.postgres.yaml:21, gateway-deployment.yaml:120, providers.py:610</td><td><span class="pill pill-pass">Dismissed (FP)</span></td><td>Shell/Compose variable expansions ($$DEER_FLOW_POSTGRES_PASSWORD, ${PROVISIONER_API_KEY:-}) and explicit local non-secret placeholder (&#x27;not-required&#x27; for Rapid-MLX).</td></tr><tr><td class="mono-cell">R09</td><td class="mono-cell">backend/debug.py:123 &amp; scripts/dev_multi_instance.py:632</td><td><span class="pill pill-pass">Dismissed (FP)</span></td><td>Interactive local CLI input() REPL and a dev smoke-test poll loop bounded by a 30s monotonic deadline.</td></tr><tr><td class="mono-cell">R01</td><td class="mono-cell">search_corpus.py:68, threads.py:449, projects/rules.py:92, retrieval.py:161</td><td><span class="pill pill-pass">Dismissed (FP)</span></td><td>search_corpus/threads enforce user_id scoping; projects/rules.py uses a transient per-project FTS5 index; retrieval.py:161 is a regex Pattern.search() call.</td></tr><tr><td class="mono-cell">R12</td><td class="mono-cell">backend/app/channels/feishu.py:2243</td><td><span class="pill pill-pass">Verified Safe</span></td><td>_parse_message_event() is called inside try/except in _on_message() at feishu.py:2371.</td></tr></tbody></table></div></div></section>
+<section aria-labelledby="unverified-heading"><div class="section-head"><h2 id="unverified-heading" class="section-title">Unverified Scopes &amp; Parse Diagnostics</h2><p class="section-note">Explicit blind-spot disclosure (never silently omitted)</p></div><div class="trail-block"><div class="table-wrap"><table class="ledger-table"><thead><tr><th>File / Boundary</th><th>Category</th><th>Details</th></tr></thead><tbody><tr><td class="mono-cell">External AI Gateway / Cluster Quotas</td><td><span class="pill pill-muted">external_dependency</span></td><td>Built-in request_admission is process-local RPM only; cluster-wide TPM/dollar limits depend on operator gateway configuration outside this repo.</td></tr></tbody></table></div></div></section>
+<footer class="footer-bar"><span>Generated locally by rag-agent-preflight · Python stdlib only · Zero network calls · Redacted output</span><div class="playbook-links"><a href="https://ai.codenice.cn/interview?module=tool_calling&amp;utm_source=github&amp;utm_medium=preflight&amp;utm_campaign=rag_agent_preflight" target="_blank" rel="noopener noreferrer">Tool Calling &amp; AI Security Notes</a><a href="https://ai.codenice.cn/interview?module=engineering&amp;utm_source=github&amp;utm_medium=preflight&amp;utm_campaign=rag_agent_preflight" target="_blank" rel="noopener noreferrer">AI Production Engineering Notes</a></div></footer>
+</main>
+<script type="application/json" id="preflight-markdown-data">{"markdown": "# Production Preflight Report: bytedance/deer-flow\n\n**Go-Live Verdict**: `CONDITIONAL` (P0 Blockers: 0, P1 Warnings: 4, Dismissed FPs: 11)\n**Target Ref**: `upstream/main @ 037bbdc16ca78bd822e8c40099fa13a50a0b6d9c` · **Audited**: 2026-12-13 07:05 UTC\n\nDefault OSS Setup vs Enterprise Production Gap: 0 P0 blockers (strong built-in auth, parameterized SQL, SSE on_disconnect='cancel' cleanup, and recursion_limit=100). 4 P1 enterprise hardening gaps stem from single-node local defaults (InMemorySaver, hitl_approval disabled, LocalSandboxProvider, token_budget disabled).\n\n## 4-Zone Readiness\n\n| Zone | Status | Score | Summary |\n| :--- | :---: | :---: | :--- |\n| Z1 RAG Grounding \u0026 Cross-Tenant ACL | PASS | 92/100 | Core gateway enforces authenticated user_id scoping on threads and knowledge search_scoped; minor Info note for custom providers omitting search_scoped and local self-registration default. |\n| Z2 NL2SQL \u0026 Tool Write Safety | WARN | 65/100 | All 17 static SQL hits verified safe (quoted/parameterized); enterprise gap is default hitl_approval.enabled=False and config.example.yaml LocalSandboxProvider. |\n| Z3 Cost, Prompt Cache \u0026 Loop Fuses | WARN | 65/100 | recursion_limit=100 and date-reminder prefix preservation are active; per-run token_budget defaults to disabled and request_admission is process-local RPM only. |\n| Z4 Crash Recovery \u0026 SSE Resilience | WARN | 65/100 | SSE sse_consumer cleanly enforces on_disconnect='cancel' and all HTTP calls set per-request timeouts; default database.backend='memory' uses InMemorySaver. |\n\n## Verified Findings\n\n| Rule | Severity | Location | Impact | Minimal Fix |\n| :---: | :---: | :--- | :--- | :--- |\n| R05 | P1 | `config.example.yaml:1852` | The default sandbox template binds deerflow.sandbox.local:LocalSandboxProvider, executing agent code/shell tools directly in the gateway host/container OS context rather than an isolated per-thread container or MicroVM. | Switch sandbox.use to an isolated container or MicroVM provider (AioSandboxProvider, BoxliteProvider, or E2BSandboxProvider) for multi-user deployments. |\n| R06 | P1 | `backend/packages/harness/deerflow/config/hitl_approval_config.py:11` | HitlApprovalConfig.enabled defaults to False (gateway startup explicitly logs a warning at backend/app/gateway/app.py:722). High-risk write or external side-effect tools execute autonomously without human confirmation unless explicitly enabled. | Enable hitl_approval.enabled: true and list write/mutating tools under hitl_approval.tools with non_interactive: deny. |\n| R11 | P1 | `backend/packages/harness/deerflow/config/token_budget_config.py:9` | TokenBudgetConfig.enabled defaults to False (mirrored in config.example.yaml:107). While recursion_limit=100 caps super-steps, expensive tool outputs or reasoning-heavy turns can still consume unbounded tokens per run, and request_admission only enforces process-local RPM (config.example.yaml:39). | Enable token_budget.enabled: true with explicit max_tokens and pair with an external AI gateway for cluster-wide tenant TPM/dollar quotas. |\n| R13 | P1 | `backend/packages/harness/deerflow/config/database_config.py:144` | Out-of-the-box config defaults database.backend to 'memory', routing checkpoints to InMemorySaver (async_provider.py:118,216). In-flight multi-step agent threads and approvals are lost on container restart and split across multi-worker replicas. | Set database.backend: postgres with $DEER_FLOW_POSTGRES_URL (and Redis stream bridge for multi-worker SSE) before production deployment. |\n| R01 | Info | `backend/packages/harness/deerflow/knowledge/providers.py:184` | When integrating custom third-party RetrievalProviders that only implement search(query) and omit search_scoped(query, context=...), default unscoped queries bypass tenant context forwarding. Additionally, LocalAuthConfig.allow_registration defaults to True (auth_config.py:101) and unset AUTH_JWT_SECRET writes a local .jwt_secret file. | Implement search_scoped() on every custom enterprise RetrievalProvider, disable local self-registration when using SSO, and inject AUTH_JWT_SECRET from a secret manager. |\n\n## Top Pre-Launch Actions\n\n1. **Switch persistence backend from memory to PostgreSQL** (`backend/packages/harness/deerflow/config/database_config.py:144`): Set database.backend: postgres with $DEER_FLOW_POSTGRES_URL so checkpoints, threads, and HITL approvals survive restarts and scale across workers.\n2. **Enable HITL tool approval and isolated sandbox provider** (`backend/packages/harness/deerflow/config/hitl_approval_config.py:11`): Set hitl_approval.enabled: true (non_interactive: deny) and replace LocalSandboxProvider in config.yaml with AioSandboxProvider / BoxliteProvider / E2BSandboxProvider.\n3. **Turn on per-run token_budget and external gateway quotas** (`backend/packages/harness/deerflow/config/token_budget_config.py:9`): Enable token_budget.enabled: true for per-run hard stops and enforce tenant-wide dollar/TPM limits at the upstream AI gateway.\n\n## Dismissed / Verified Safe\n\n- `R13` (`backend/app/gateway/coordinator_agent.py:146`): Factory-compiled graph receives the configured checkpointer via CheckpointStateAccessor.bind(agent, checkpointer, ...) in worker.py:1686.\n- `R13` (`backend/packages/harness/deerflow/runtime/checkpoint_state.py:89`): Single-node no-op mutation graph is always bound to the active checkpointer by CheckpointStateAccessor.bind() at all call sites (services.py:1876, worker.py:3747,3801).\n- `R15` (`backend/app/gateway/routers/runs.py:50 \u0026 thread_runs.py:1383,1687,1771`): All SSE run routes delegate to sse_consumer() (services.py:3738-3874), which checks request.is_disconnected(), handles GeneratorExit/CancelledError, and cancels local runs when on_disconnect='cancel' (default).\n- `R15` (`backend/app/gateway/routers/managed_models.py:166`): Bounded admin connection probe returning JSON (not SSE), guarded by asyncio.timeout(20), aclosing(probe.astream(...)), and 256-chunk / 16KB caps.\n- `R15` (`backend/app/gateway/routers/subagent_batches.py:151 \u0026 thread_runs.py:2170`): Paginated DB NDJSON and ZIP artifact file downloads (not LLM streaming endpoints); ZIP route closes archive file via BackgroundTask.\n- `R16` (`backend/app/channels/manager.py:332, github/app_auth.py:198, deepseek/tools.py:177`): All three httpx.AsyncClient() sites supply explicit per-request timeouts at call sites (manager.py:4214,4416 timeout=10; app_auth.py:186 timeout=15.0; deepseek/tools.py:259-260 asyncio.timeout + timeout=options.timeout_seconds).\n- `R04` (`skills/public/data-analysis/scripts/analyze.py (14 hits), archive.py:239, producer.py:20, retrieval.py:567`): All 17 SQL sites either double-quote identifiers via _quote_identifier()/identifier_preparer.quote() or bind all user/runtime values through ? placeholders.\n- `R07` (`docker-compose.postgres.yaml:21, gateway-deployment.yaml:120, providers.py:610`): Shell/Compose variable expansions ($$DEER_FLOW_POSTGRES_PASSWORD, ${PROVISIONER_API_KEY:-}) and explicit local non-secret placeholder ('not-required' for Rapid-MLX).\n- `R09` (`backend/debug.py:123 \u0026 scripts/dev_multi_instance.py:632`): Interactive local CLI input() REPL and a dev smoke-test poll loop bounded by a 30s monotonic deadline.\n- `R01` (`search_corpus.py:68, threads.py:449, projects/rules.py:92, retrieval.py:161`): search_corpus/threads enforce user_id scoping; projects/rules.py uses a transient per-project FTS5 index; retrieval.py:161 is a regex Pattern.search() call.\n- `R12` (`backend/app/channels/feishu.py:2243`): _parse_message_event() is called inside try/except in _on_message() at feishu.py:2371.\n\n## Unverified / Parse Diagnostics\n\n- `External AI Gateway / Cluster Quotas` [external_dependency]: Built-in request_admission is process-local RPM only; cluster-wide TPM/dollar limits depend on operator gateway configuration outside this repo.\n"}</script>
+<script>
+/* rag-agent-preflight — Offline Interactive Controls (zero external dependencies) */
+(function () {
+  "use strict";
+
+  var STORAGE_KEY = "rag_agent_preflight_theme";
+  var root = document.documentElement;
+  var themeBtn = document.getElementById("btn-theme");
+  var copyBtn = document.getElementById("btn-copy-md");
+  var toggleAllBtn = document.getElementById("btn-toggle-all");
+  var searchInput = document.getElementById("filter-search");
+  var resetBtn = document.getElementById("btn-reset-filters");
+  var emptyState = document.getElementById("findings-empty");
+  var visibleCounter = document.getElementById("findings-count");
+
+  var zoneBtns = Array.prototype.slice.call(document.querySelectorAll("[data-filter-zone]"));
+  var sevBtns = Array.prototype.slice.call(document.querySelectorAll("[data-filter-sev]"));
+  var zoneTiles = Array.prototype.slice.call(document.querySelectorAll(".zone-tile[data-zone]"));
+  var findings = Array.prototype.slice.call(document.querySelectorAll(".finding-item"));
+  var jumpBtns = Array.prototype.slice.call(document.querySelectorAll("[data-jump-finding]"));
+
+  var state = { zone: "all", sev: "all", query: "" };
+
+  function safeGetStorage(key) {
+    try {
+      return window.localStorage.getItem(key);
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  function safeSetStorage(key, val) {
+    try {
+      window.localStorage.setItem(key, val);
+    } catch (_err) {
+      /* Ignore file:// storage restrictions cleanly. */
+    }
+  }
+
+  function applyTheme(theme) {
+    root.setAttribute("data-theme", theme);
+    if (themeBtn) {
+      var isDark = theme === "dark";
+      themeBtn.textContent = isDark ? "Light theme" : "Dark theme";
+      themeBtn.setAttribute("aria-pressed", String(isDark));
+    }
+  }
+
+  function initTheme() {
+    var saved = safeGetStorage(STORAGE_KEY);
+    if (saved === "light" || saved === "dark") {
+      applyTheme(saved);
+      return;
+    }
+    var prefersDark =
+      window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    applyTheme(prefersDark ? "dark" : "light");
+  }
+
+  function updateToggleAllLabel() {
+    if (!toggleAllBtn) return;
+    var shown = findings.filter(function (el) {
+      return !el.hidden;
+    });
+    var allOpen =
+      shown.length > 0 &&
+      shown.every(function (el) {
+        return el.open;
+      });
+    toggleAllBtn.textContent = allOpen ? "Collapse all" : "Expand all";
+  }
+
+  function applyFilters() {
+    var q = state.query.trim().toLowerCase();
+    var visible = 0;
+
+    findings.forEach(function (item) {
+      var zMatch = state.zone === "all" || item.getAttribute("data-zone") === state.zone;
+      var sMatch = state.sev === "all" || item.getAttribute("data-sev") === state.sev;
+      var hay = (item.getAttribute("data-search") || "").toLowerCase();
+      var qMatch = !q || hay.indexOf(q) !== -1;
+      var show = zMatch && sMatch && qMatch;
+      item.hidden = !show;
+      if (show) visible += 1;
+    });
+
+    zoneBtns.forEach(function (btn) {
+      var active = btn.getAttribute("data-filter-zone") === state.zone;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+
+    zoneTiles.forEach(function (tile) {
+      var active = tile.getAttribute("data-zone") === state.zone;
+      tile.classList.toggle("is-selected", active);
+      tile.setAttribute("aria-pressed", String(active));
+    });
+
+    sevBtns.forEach(function (btn) {
+      var active = btn.getAttribute("data-filter-sev") === state.sev;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+
+    if (visibleCounter) {
+      visibleCounter.textContent = visible + " of " + findings.length + " shown";
+    }
+    if (emptyState && findings.length > 0) {
+      emptyState.hidden = visible > 0;
+    }
+    updateToggleAllLabel();
+  }
+
+  function readMarkdownPayload() {
+    var node = document.getElementById("preflight-markdown-data");
+    if (!node) return "";
+    try {
+      var parsed = JSON.parse(node.textContent || "{}");
+      return typeof parsed.markdown === "string" ? parsed.markdown : "";
+    } catch (_err) {
+      return "";
+    }
+  }
+
+  function copyWithFallback(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard
+        .writeText(text)
+        .then(function () {
+          return true;
+        })
+        .catch(function () {
+          return legacyCopy(text);
+        });
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+
+  function legacyCopy(text) {
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      return Boolean(document.execCommand("copy"));
+    } catch (_err) {
+      return false;
+    } finally {
+      document.body.removeChild(ta);
+    }
+  }
+
+  if (themeBtn) {
+    themeBtn.addEventListener("click", function () {
+      var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      applyTheme(next);
+      safeSetStorage(STORAGE_KEY, next);
+    });
+  }
+
+  if (copyBtn) {
+    copyBtn.addEventListener("click", function () {
+      var md = readMarkdownPayload();
+      if (!md) return;
+      copyWithFallback(md).then(function (ok) {
+        copyBtn.textContent = ok ? "Copied Markdown" : "Copy failed";
+        window.setTimeout(function () {
+          copyBtn.textContent = "Copy Markdown";
+        }, 1800);
+      });
+    });
+  }
+
+  zoneBtns.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      state.zone = btn.getAttribute("data-filter-zone") || "all";
+      applyFilters();
+    });
+  });
+
+  zoneTiles.forEach(function (tile) {
+    tile.addEventListener("click", function () {
+      var target = tile.getAttribute("data-zone") || "all";
+      state.zone = state.zone === target ? "all" : target;
+      applyFilters();
+      var ledger = document.getElementById("findings-section");
+      if (ledger && state.zone !== "all") {
+        ledger.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+  });
+
+  sevBtns.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      state.sev = btn.getAttribute("data-filter-sev") || "all";
+      applyFilters();
+    });
+  });
+
+  if (searchInput) {
+    searchInput.addEventListener("input", function () {
+      state.query = searchInput.value || "";
+      applyFilters();
+    });
+  }
+
+  if (toggleAllBtn) {
+    toggleAllBtn.addEventListener("click", function () {
+      var shown = findings.filter(function (el) {
+        return !el.hidden;
+      });
+      var allOpen =
+        shown.length > 0 &&
+        shown.every(function (el) {
+          return el.open;
+        });
+      shown.forEach(function (el) {
+        el.open = !allOpen;
+      });
+      updateToggleAllLabel();
+    });
+  }
+
+  findings.forEach(function (el) {
+    el.addEventListener("toggle", updateToggleAllLabel);
+  });
+
+  if (resetBtn) {
+    resetBtn.addEventListener("click", function () {
+      state.zone = "all";
+      state.sev = "all";
+      state.query = "";
+      if (searchInput) searchInput.value = "";
+      applyFilters();
+    });
+  }
+
+  jumpBtns.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var targetId = btn.getAttribute("data-jump-finding");
+      if (!targetId) return;
+      state.zone = "all";
+      state.sev = "all";
+      state.query = "";
+      if (searchInput) searchInput.value = "";
+      applyFilters();
+      var el = document.getElementById(targetId);
+      if (el) {
+        el.open = true;
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        updateToggleAllLabel();
+      }
+    });
+  });
+
+  var printClosed = [];
+  window.addEventListener("beforeprint", function () {
+    printClosed = findings.filter(function (el) {
+      return !el.open;
+    });
+    findings.forEach(function (el) {
+      el.hidden = false;
+      el.open = true;
+    });
+    if (emptyState) emptyState.hidden = true;
+  });
+  window.addEventListener("afterprint", function () {
+    printClosed.forEach(function (el) {
+      el.open = false;
+    });
+    printClosed = [];
+    applyFilters();
+  });
+
+  initTheme();
+  applyFilters();
+})();
+
+</script>
+</body>
+</html>

@@ -1,0 +1,287 @@
+{
+  "schema_version": "1.0",
+  "project_name": "bytedance/deer-flow",
+  "repo_ref": "upstream/main @ 037bbdc16ca78bd822e8c40099fa13a50a0b6d9c",
+  "audited_at": "2026-12-13 07:05 UTC",
+  "auditor": "rag-agent-preflight Stage-1 + Host Agent Manual Stage-2 Verification",
+  "tech_stack": [
+    "LangGraph",
+    "LangChain",
+    "FastAPI",
+    "SQLAlchemy",
+    "PostgreSQL",
+    "Redis",
+    "OpenAI SDK",
+    "Anthropic SDK",
+    "Next.js"
+  ],
+  "verdict": "CONDITIONAL",
+  "verdict_summary": "Default OSS Setup vs Enterprise Production Gap: 0 P0 blockers (strong built-in auth, parameterized SQL, SSE on_disconnect='cancel' cleanup, and recursion_limit=100). 4 P1 enterprise hardening gaps stem from single-node local defaults (InMemorySaver, hitl_approval disabled, LocalSandboxProvider, token_budget disabled).",
+  "scan_stats": {
+    "scanned_files": 1827,
+    "excluded_non_prod_files": 2351,
+    "skipped_sensitive_files": 29,
+    "truncated": false,
+    "parse_error_count": 0,
+    "parse_errors": []
+  },
+  "zones": {
+    "zone_1_rag": {
+      "status": "PASS",
+      "score": 92,
+      "summary": "Core gateway enforces authenticated user_id scoping on threads and knowledge search_scoped; minor Info note for custom providers omitting search_scoped and local self-registration default."
+    },
+    "zone_2_tools": {
+      "status": "WARN",
+      "score": 70,
+      "summary": "All 17 static SQL hits verified safe (quoted/parameterized); enterprise gap is default hitl_approval.enabled=False and config.example.yaml LocalSandboxProvider."
+    },
+    "zone_3_cost": {
+      "status": "WARN",
+      "score": 82,
+      "summary": "recursion_limit=100 and date-reminder prefix preservation are active; per-run token_budget defaults to disabled and request_admission is process-local RPM only."
+    },
+    "zone_4_resilience": {
+      "status": "WARN",
+      "score": 80,
+      "summary": "SSE sse_consumer cleanly enforces on_disconnect='cancel' and all HTTP calls set per-request timeouts; default database.backend='memory' uses InMemorySaver."
+    }
+  },
+  "findings": [
+    {
+      "rule_id": "R13",
+      "zone": "zone_4_resilience",
+      "severity": "P1",
+      "title": "Default persistence backend falls back to InMemorySaver (non-persistent)",
+      "file": "backend/packages/harness/deerflow/config/database_config.py",
+      "line": 144,
+      "impact": "Out-of-the-box config defaults database.backend to 'memory', routing checkpoints to InMemorySaver (async_provider.py:118,216). In-flight multi-step agent threads and approvals are lost on container restart and split across multi-worker replicas.",
+      "verification_note": "Verified on upstream/main (037bbdc16). Both static StateGraph.compile() AST hits bind the configured checkpointer via CheckpointStateAccessor.bind(), so durability depends entirely on switching database.backend away from 'memory'.",
+      "fix_summary": "Set database.backend: postgres with $DEER_FLOW_POSTGRES_URL (and Redis stream bridge for multi-worker SSE) before production deployment.",
+      "before_code": "database:\n  backend: memory  # default: InMemorySaver + in-memory stores",
+      "after_code": "database:\n  backend: postgres\n  postgres_url: $DEER_FLOW_POSTGRES_URL",
+      "code_snippet": {
+        "start_line": 141,
+        "hit_line": 144,
+        "lines": [
+          "",
+          "",
+          "class DatabaseConfig(BaseModel):",
+          "    backend: Literal[\"memory\", \"sqlite\", \"postgres\"] = Field(",
+          "        default=\"memory\",",
+          "        description=(\"Storage backend for both checkpointer and application data. 'memory' for development (no persistence across restarts), 'sqlite' for single-node deployment, 'postgres' for production multi-node deployment.\"),",
+          "    )"
+        ]
+      }
+    },
+    {
+      "rule_id": "R06",
+      "zone": "zone_2_tools",
+      "severity": "P1",
+      "title": "Human-in-the-Loop (HITL) tool approval is disabled by default",
+      "file": "backend/packages/harness/deerflow/config/hitl_approval_config.py",
+      "line": 11,
+      "impact": "HitlApprovalConfig.enabled defaults to False (gateway startup explicitly logs a warning at backend/app/gateway/app.py:722). High-risk write or external side-effect tools execute autonomously without human confirmation unless explicitly enabled.",
+      "verification_note": "Verified on upstream/main (037bbdc16). Full HITL approval engine and ApprovalStore exist in-repo and only require opt-in configuration.",
+      "fix_summary": "Enable hitl_approval.enabled: true and list write/mutating tools under hitl_approval.tools with non_interactive: deny.",
+      "before_code": "hitl_approval:\n  enabled: false",
+      "after_code": "hitl_approval:\n  enabled: true\n  non_interactive: deny\n  tools: [bash, write_file, send_message]",
+      "code_snippet": {
+        "start_line": 8,
+        "hit_line": 11,
+        "lines": [
+          "class HitlApprovalConfig(BaseModel):",
+          "    \"\"\"Operator-owned policy for runtime tool approval and independent review.\"\"\"",
+          "",
+          "    enabled: bool = Field(",
+          "        default=False,",
+          "        description=\"Enable runtime approval of selected and unknown tools\",",
+          "    )"
+        ]
+      }
+    },
+    {
+      "rule_id": "R05",
+      "zone": "zone_2_tools",
+      "severity": "P1",
+      "title": "Default config.example.yaml uses LocalSandboxProvider (host-process execution)",
+      "file": "config.example.yaml",
+      "line": 1852,
+      "impact": "The default sandbox template binds deerflow.sandbox.local:LocalSandboxProvider, executing agent code/shell tools directly in the gateway host/container OS context rather than an isolated per-thread container or MicroVM.",
+      "verification_note": "Verified on upstream/main (037bbdc16). Container/MicroVM providers (AioSandboxProvider, BoxliteProvider, E2BSandboxProvider, OpenSandboxProvider) are built in and ready to configure.",
+      "fix_summary": "Switch sandbox.use to an isolated container or MicroVM provider (AioSandboxProvider, BoxliteProvider, or E2BSandboxProvider) for multi-user deployments.",
+      "before_code": "sandbox:\n  use: deerflow.sandbox.local:LocalSandboxProvider",
+      "after_code": "sandbox:\n  use: deerflow.sandbox.aio:AioSandboxProvider\n  image: $DEER_FLOW_SANDBOX_IMAGE",
+      "code_snippet": {
+        "start_line": 1849,
+        "hit_line": 1852,
+        "lines": [
+          "# Option 1: Local Sandbox (Default)",
+          "# Serves workspace file operations",
+          "sandbox:",
+          "  use: deerflow.sandbox.local:LocalSandboxProvider",
+          "  # For AioSandboxProvider and VeFaaSSandboxProvider only: overlap likely",
+          "  # sandbox work with the first model call. Disabled by default; ignored by",
+          "  # other providers."
+        ]
+      }
+    },
+    {
+      "rule_id": "R11",
+      "zone": "zone_3_cost",
+      "severity": "P1",
+      "title": "Per-run token_budget enforcement is disabled by default",
+      "file": "backend/packages/harness/deerflow/config/token_budget_config.py",
+      "line": 9,
+      "impact": "TokenBudgetConfig.enabled defaults to False (mirrored in config.example.yaml:107). While recursion_limit=100 caps super-steps, expensive tool outputs or reasoning-heavy turns can still consume unbounded tokens per run, and request_admission only enforces process-local RPM (config.example.yaml:39).",
+      "verification_note": "Verified on upstream/main (037bbdc16). Built-in warn_threshold (0.8) and hard_stop_threshold (1.0) middleware exists and activates once enabled.",
+      "fix_summary": "Enable token_budget.enabled: true with explicit max_tokens and pair with an external AI gateway for cluster-wide tenant TPM/dollar quotas.",
+      "before_code": "token_budget:\n  enabled: false\n  max_tokens: 200000",
+      "after_code": "token_budget:\n  enabled: true\n  max_tokens: 200000\n  warn_threshold: 0.8\n  hard_stop_threshold: 1.0",
+      "code_snippet": {
+        "start_line": 6,
+        "hit_line": 9,
+        "lines": [
+          "class TokenBudgetConfig(BaseModel):",
+          "    \"\"\"Configuration for per-run token budget enforcement.\"\"\"",
+          "",
+          "    enabled: bool = Field(default=False, description=\"Whether to enable per-run token budget enforcement.\")",
+          "    max_tokens: int = Field(default=200000, ge=1000, description=\"Maximum total tokens (input + output) allowed per run.\")",
+          "    max_input_tokens: int | None = Field(default=None, ge=1, description=\"Optional separate limit for input tokens only.\")",
+          "    max_output_tokens: int | None = Field(default=None, ge=1, description=\"Optional separate limit for output tokens only.\")"
+        ]
+      }
+    },
+    {
+      "rule_id": "R01",
+      "zone": "zone_1_rag",
+      "severity": "Info",
+      "title": "Custom knowledge providers without search_scoped() fall back to unscoped search()",
+      "file": "backend/packages/harness/deerflow/knowledge/providers.py",
+      "line": 184,
+      "impact": "When integrating custom third-party RetrievalProviders that only implement search(query) and omit search_scoped(query, context=...), default unscoped queries bypass tenant context forwarding. Additionally, LocalAuthConfig.allow_registration defaults to True (auth_config.py:101) and unset AUTH_JWT_SECRET writes a local .jwt_secret file.",
+      "verification_note": "Verified on upstream/main (037bbdc16). Built-in thread/project stores enforce user_id scoping; this gap only applies when plugging in custom non-scoped retrieval providers or enabling public exposure.",
+      "fix_summary": "Implement search_scoped() on every custom enterprise RetrievalProvider, disable local self-registration when using SSO, and inject AUTH_JWT_SECRET from a secret manager.",
+      "before_code": "class CustomKB(RetrievalProvider):\n    async def search(self, query: str) -> RetrievalResult: ...",
+      "after_code": "class CustomKB(RetrievalProvider):\n    async def search_scoped(self, query: str, *, context: KnowledgeRequestContext) -> RetrievalResult:\n        return await self._query_for_user(query, user_id=context.authenticated_user_id)",
+      "code_snippet": {
+        "start_line": 181,
+        "hit_line": 184,
+        "lines": [
+          "    elif operation != \"search\":",
+          "        raise ValueError(\"Knowledge retrieval operation is unavailable\")",
+          "    else:",
+          "        result = await provider.search(query)",
+          "    # Validate provider values before they can become model-visible evidence.",
+          "    payload = result.model_dump() if isinstance(result, RetrievalResult) else result",
+          "    return RetrievalResult.model_validate(payload)"
+        ]
+      }
+    }
+  ],
+  "top_actions": [
+    {
+      "title": "Switch persistence backend from memory to PostgreSQL",
+      "rule_id": "R13",
+      "location": "backend/packages/harness/deerflow/config/database_config.py:144",
+      "action": "Set database.backend: postgres with $DEER_FLOW_POSTGRES_URL so checkpoints, threads, and HITL approvals survive restarts and scale across workers."
+    },
+    {
+      "title": "Enable HITL tool approval and isolated sandbox provider",
+      "rule_id": "R06",
+      "location": "backend/packages/harness/deerflow/config/hitl_approval_config.py:11",
+      "action": "Set hitl_approval.enabled: true (non_interactive: deny) and replace LocalSandboxProvider in config.yaml with AioSandboxProvider / BoxliteProvider / E2BSandboxProvider."
+    },
+    {
+      "title": "Turn on per-run token_budget and external gateway quotas",
+      "rule_id": "R11",
+      "location": "backend/packages/harness/deerflow/config/token_budget_config.py:9",
+      "action": "Enable token_budget.enabled: true for per-run hard stops and enforce tenant-wide dollar/TPM limits at the upstream AI gateway."
+    }
+  ],
+  "dismissed": [
+    {
+      "rule_id": "R13",
+      "location": "backend/app/gateway/coordinator_agent.py:146",
+      "status": "Verified Safe",
+      "reason": "Factory-compiled graph receives the configured checkpointer via CheckpointStateAccessor.bind(agent, checkpointer, ...) in worker.py:1686."
+    },
+    {
+      "rule_id": "R13",
+      "location": "backend/packages/harness/deerflow/runtime/checkpoint_state.py:89",
+      "status": "Verified Safe",
+      "reason": "Single-node no-op mutation graph is always bound to the active checkpointer by CheckpointStateAccessor.bind() at all call sites (services.py:1876, worker.py:3747,3801)."
+    },
+    {
+      "rule_id": "R15",
+      "location": "backend/app/gateway/routers/runs.py:50 & thread_runs.py:1383,1687,1771",
+      "status": "Verified Safe",
+      "reason": "All SSE run routes delegate to sse_consumer() (services.py:3738-3874), which checks request.is_disconnected(), handles GeneratorExit/CancelledError, and cancels local runs when on_disconnect='cancel' (default)."
+    },
+    {
+      "rule_id": "R15",
+      "location": "backend/app/gateway/routers/managed_models.py:166",
+      "status": "Verified Safe",
+      "reason": "Bounded admin connection probe returning JSON (not SSE), guarded by asyncio.timeout(20), aclosing(probe.astream(...)), and 256-chunk / 16KB caps."
+    },
+    {
+      "rule_id": "R15",
+      "location": "backend/app/gateway/routers/subagent_batches.py:151 & thread_runs.py:2170",
+      "status": "Dismissed (N/A)",
+      "reason": "Paginated DB NDJSON and ZIP artifact file downloads (not LLM streaming endpoints); ZIP route closes archive file via BackgroundTask."
+    },
+    {
+      "rule_id": "R16",
+      "location": "backend/app/channels/manager.py:332, github/app_auth.py:198, deepseek/tools.py:177",
+      "status": "Verified Safe",
+      "reason": "All three httpx.AsyncClient() sites supply explicit per-request timeouts at call sites (manager.py:4214,4416 timeout=10; app_auth.py:186 timeout=15.0; deepseek/tools.py:259-260 asyncio.timeout + timeout=options.timeout_seconds)."
+    },
+    {
+      "rule_id": "R04",
+      "location": "skills/public/data-analysis/scripts/analyze.py (14 hits), archive.py:239, producer.py:20, retrieval.py:567",
+      "status": "Dismissed (FP)",
+      "reason": "All 17 SQL sites either double-quote identifiers via _quote_identifier()/identifier_preparer.quote() or bind all user/runtime values through ? placeholders."
+    },
+    {
+      "rule_id": "R07",
+      "location": "docker-compose.postgres.yaml:21, gateway-deployment.yaml:120, providers.py:610",
+      "status": "Dismissed (FP)",
+      "reason": "Shell/Compose variable expansions ($$DEER_FLOW_POSTGRES_PASSWORD, ${PROVISIONER_API_KEY:-}) and explicit local non-secret placeholder ('not-required' for Rapid-MLX)."
+    },
+    {
+      "rule_id": "R09",
+      "location": "backend/debug.py:123 & scripts/dev_multi_instance.py:632",
+      "status": "Dismissed (FP)",
+      "reason": "Interactive local CLI input() REPL and a dev smoke-test poll loop bounded by a 30s monotonic deadline."
+    },
+    {
+      "rule_id": "R01",
+      "location": "search_corpus.py:68, threads.py:449, projects/rules.py:92, retrieval.py:161",
+      "status": "Dismissed (FP)",
+      "reason": "search_corpus/threads enforce user_id scoping; projects/rules.py uses a transient per-project FTS5 index; retrieval.py:161 is a regex Pattern.search() call."
+    },
+    {
+      "rule_id": "R12",
+      "location": "backend/app/channels/feishu.py:2243",
+      "status": "Verified Safe",
+      "reason": "_parse_message_event() is called inside try/except in _on_message() at feishu.py:2371."
+    }
+  ],
+  "unverified": [
+    {
+      "scope": "External AI Gateway / Cluster Quotas",
+      "category": "external_dependency",
+      "detail": "Built-in request_admission is process-local RPM only; cluster-wide TPM/dollar limits depend on operator gateway configuration outside this repo."
+    }
+  ],
+  "playbooks": [
+    {
+      "title": "Tool Calling & AI Security Notes",
+      "url": "https://ai.codenice.cn/interview?module=tool_calling&utm_source=github&utm_medium=preflight&utm_campaign=rag_agent_preflight"
+    },
+    {
+      "title": "AI Production Engineering Notes",
+      "url": "https://ai.codenice.cn/interview?module=engineering&utm_source=github&utm_medium=preflight&utm_campaign=rag_agent_preflight"
+    }
+  ]
+}

@@ -1,0 +1,238 @@
+{
+  "schema_version": "1.0",
+  "project_name": "HKUDS/LightRAG",
+  "repo_ref": "upstream/main @ ff0190dc396720bce9c3cdf63be1da2e44ff0a43",
+  "audited_at": "2026-12-13 07:05 UTC",
+  "auditor": "rag-agent-preflight Stage-1 + Host Agent Manual Stage-2 Verification",
+  "tech_stack": [
+    "FastAPI",
+    "PostgreSQL",
+    "pgvector",
+    "Qdrant",
+    "Milvus",
+    "FAISS",
+    "Redis",
+    "OpenAI SDK",
+    "Anthropic SDK",
+    "React"
+  ],
+  "verdict": "BLOCK",
+  "verdict_summary": "Default OSS Setup vs Enterprise Production Gap: LightRAG excels at single-workspace graph+vector RAG (verified safe SQL migrations, built-in empty-retrieval refusal with structured citations, and MCP write tools disabled by default). Multi-tenant enterprise go-live is blocked by its default single-workspace server architecture and open guest-mode JWT fallback.",
+  "scan_stats": {
+    "scanned_files": 450,
+    "excluded_non_prod_files": 1043,
+    "skipped_sensitive_files": 5,
+    "truncated": false,
+    "parse_error_count": 0,
+    "parse_errors": []
+  },
+  "zones": {
+    "zone_1_rag": {
+      "status": "BLOCK",
+      "score": 50,
+      "summary": "Built-in empty-retrieval refusal (R02) and structured references are verified safe; however, lightrag-server binds one static workspace per process without per-user ACL filtering and defaults to open guest-mode auth."
+    },
+    "zone_2_tools": {
+      "status": "PASS",
+      "score": 96,
+      "summary": "All 12 static SQL hits verified safe (hardcoded migrations / validated table names with bound params); MCP write tools are explicitly disabled by default."
+    },
+    "zone_3_cost": {
+      "status": "WARN",
+      "score": 82,
+      "summary": "max_total_tokens bounds retrieval context and concurrency limits exist, but there is no built-in per-tenant LLM token/dollar spend circuit breaker."
+    },
+    "zone_4_resilience": {
+      "status": "WARN",
+      "score": 78,
+      "summary": "Default JSON/NanoVectorDB/NetworkX storage backends enforce a single-writer in-process contract; multi-worker deployment requires external PostgreSQL/Redis/Qdrant/Milvus."
+    }
+  },
+  "findings": [
+    {
+      "rule_id": "R01",
+      "zone": "zone_1_rag",
+      "severity": "P0",
+      "title": "Single-workspace server architecture lacks per-tenant / per-user ACL retrieval filtering",
+      "file": "lightrag/api/lightrag_server.py",
+      "line": 1842,
+      "impact": "lightrag-server instantiates a single LightRAG(workspace=args.workspace) per process. Although storage backends (pgvector, Qdrant, Milvus) filter by that static workspace, HTTP /query endpoints carry no authenticated tenant_id/ACL filter (multi-workspace server isolation remains an open design RFC #3631 / #2904). Deploying one shared server across multiple enterprise tenants leaks all indexed documents and graph entities across users.",
+      "verification_note": "Verified on upstream/main (ff0190dc). PGVectorStorage.query (postgres_impl.py:5770) and QdrantVectorDBStorage.query (qdrant_impl.py:949) filter by self.workspace (process-static) and optional caller-supplied doc_ids rather than authenticated tenant claims.",
+      "fix_summary": "Run one isolated lightrag-server instance/workspace per tenant behind an authenticating API gateway, or enforce server-derived allowed doc_ids/tenant ACLs before invoking aquery_llm().",
+      "before_code": "# Single process-wide LightRAG instance shared by all callers\nrag = LightRAG(working_dir=args.working_dir, workspace=args.workspace)",
+      "after_code": "# Resolve authenticated tenant workspace + server-enforced ACL doc_ids at gateway\ntenant_rag = tenant_registry.get(auth.tenant_id)\nparam.doc_ids = acl_service.allowed_doc_ids(auth.user_id, auth.tenant_id)\nresult = await tenant_rag.aquery_llm(req.query, param=param)",
+      "code_snippet": {
+        "start_line": 1839,
+        "hit_line": 1842,
+        "lines": [
+          "",
+          "    app.add_middleware(",
+          "        StartupErrorMiddleware,",
+          "        workspace=args.workspace,",
+          "        vector_storage=args.vector_storage,",
+          "    )",
+          ""
+        ]
+      }
+    },
+    {
+      "rule_id": "R01",
+      "zone": "zone_1_rag",
+      "severity": "P1",
+      "title": "Default startup falls back to open guest-mode JWT with public default secret",
+      "file": "lightrag/api/auth.py",
+      "line": 68,
+      "impact": "When AUTH_ACCOUNTS and LIGHTRAG_API_KEY are unset (default OSS launch), AuthHandler falls back to DEFAULT_TOKEN_SECRET and utils_api.py:531-534 permits guest tokens on all RAG query and document management endpoints.",
+      "verification_note": "Verified on upstream/main (ff0190dc). LightRAG intentionally supports open local launch and hardens API-key-only mode against guest-token bypass (GHSA-f4vv-55c2-5789), so production simply requires explicit credentials.",
+      "fix_summary": "Set strong TOKEN_SECRET + AUTH_ACCOUNTS (or LIGHTRAG_API_KEY behind TLS/OIDC proxy) and restrict WHITELIST_PATHS before exposing the server beyond localhost.",
+      "before_code": "# .env (unset defaults -> open guest-mode access)\nAUTH_ACCOUNTS=\nTOKEN_SECRET=\nLIGHTRAG_API_KEY=",
+      "after_code": "# .env (production authenticated mode)\nAUTH_ACCOUNTS=admin:<bcrypt-or-strong-password>\nTOKEN_SECRET=<32-byte-random-secret>\nLIGHTRAG_API_KEY=<32-byte-random-api-key>",
+      "code_snippet": {
+        "start_line": 65,
+        "hit_line": 68,
+        "lines": [
+          "                raise ValueError(",
+          "                    \"TOKEN_SECRET must be explicitly set to a non-default value when AUTH_ACCOUNTS is configured.\"",
+          "                )",
+          "            self.secret = DEFAULT_TOKEN_SECRET",
+          "            logger.warning(",
+          "                \"TOKEN_SECRET not set and AUTH_ACCOUNTS is not configured. \"",
+          "                \"Falling back to the default guest-mode JWT secret. \""
+        ]
+      }
+    },
+    {
+      "rule_id": "R14",
+      "zone": "zone_4_resilience",
+      "severity": "P1",
+      "title": "Default file-backed in-process storage backends are single-writer only",
+      "file": "lightrag/lightrag.py",
+      "line": 890,
+      "impact": "LightRAG defaults to JsonKVStorage, NanoVectorDBStorage, and NetworkXStorage (lightrag.py:890-896). NanoVectorDBStorage keeps vectors in process memory serialized to local JSON snapshots with a strict single-writer-per-workspace invariant (nano_vector_db_impl.py:139-151), preventing safe multi-replica horizontal scaling.",
+      "verification_note": "Verified on upstream/main (ff0190dc). Production external storage implementations (PGKVStorage, PGVectorStorage, PGGraphStorage, Qdrant, Milvus, Redis, Neo4j) are already bundled in lightrag/kg/.",
+      "fix_summary": "Configure LIGHTRAG_KV_STORAGE=PGKVStorage, LIGHTRAG_VECTOR_STORAGE=PGVectorStorage (or Qdrant/Milvus), LIGHTRAG_GRAPH_STORAGE=PGGraphStorage (or Neo4j), and LIGHTRAG_DOC_STATUS_STORAGE=PGDocStatusStorage.",
+      "code_snippet": {
+        "start_line": 887,
+        "hit_line": 890,
+        "lines": [
+          "    # Storage",
+          "    # ---",
+          "",
+          "    kv_storage: str = field(default=\"JsonKVStorage\")",
+          "    \"\"\"Storage backend for key-value data.\"\"\"",
+          "",
+          "    vector_storage: str = field(default=\"NanoVectorDBStorage\")"
+        ]
+      },
+      "before_code": "kv_storage: str = field(default=\"JsonKVStorage\")\nvector_storage: str = field(default=\"NanoVectorDBStorage\")\ngraph_storage: str = field(default=\"NetworkXStorage\")",
+      "after_code": "LIGHTRAG_KV_STORAGE=PGKVStorage\nLIGHTRAG_VECTOR_STORAGE=PGVectorStorage\nLIGHTRAG_GRAPH_STORAGE=PGGraphStorage\nLIGHTRAG_DOC_STATUS_STORAGE=PGDocStatusStorage"
+    },
+    {
+      "rule_id": "R11",
+      "zone": "zone_3_cost",
+      "severity": "P1",
+      "title": "No built-in per-tenant LLM token/dollar spend circuit breaker",
+      "file": "lightrag/base.py",
+      "line": 140,
+      "impact": "QueryParam.max_total_tokens caps context tokens per query and priority_limit_async_func_call bounds concurrency, while LLM bindings track token counts via TokenTracker. However, no built-in per-user/per-tenant daily spend cap or budget circuit breaker exists across queries and document KG extraction.",
+      "verification_note": "Verified on upstream/main (ff0190dc). Ingestion entity/relation extraction fans out multiple LLM calls per chunk, making gateway-level budget enforcement critical for multi-user deployments.",
+      "fix_summary": "Route LLM_BINDING_HOST through an enterprise AI gateway enforcing per-tenant TPM/dollar ceilings, fallback models, and rate limits.",
+      "before_code": "LLM_BINDING_HOST=https://api.openai.com/v1  # direct provider call, no tenant budget cap",
+      "after_code": "LLM_BINDING_HOST=https://ai-gateway.internal/v1  # enforces tenant token/cost circuit breaker",
+      "code_snippet": {
+        "start_line": 137,
+        "hit_line": 140,
+        "lines": [
+          "    )",
+          "    \"\"\"Maximum number of tokens allocated for relationship context in unified token control system.\"\"\"",
+          "",
+          "    max_total_tokens: int = get_env_value(",
+          "        \"MAX_TOTAL_TOKENS\", DEFAULT_MAX_TOTAL_TOKENS, int",
+          "    )",
+          "    \"\"\"Maximum total tokens budget for the entire query context (entities + relations + chunks + system prompt).\"\"\""
+        ]
+      }
+    }
+  ],
+  "top_actions": [
+    {
+      "title": "Enforce tenant isolation and disable open guest-mode auth",
+      "rule_id": "R01",
+      "location": "lightrag/api/lightrag_server.py:1842",
+      "action": "Isolate workspaces per tenant (or enforce server-derived ACL doc_ids) and configure TOKEN_SECRET + AUTH_ACCOUNTS / LIGHTRAG_API_KEY before network exposure."
+    },
+    {
+      "title": "Migrate default JSON/NetworkX storage to external database backends",
+      "rule_id": "R14",
+      "location": "lightrag/lightrag.py:890",
+      "action": "Switch KV, Vector, Graph, and DocStatus storage to PostgreSQL/pgvector (or Qdrant/Milvus + Neo4j/Redis) before running multiple API workers."
+    },
+    {
+      "title": "Add gateway-level per-tenant LLM spend circuit breakers",
+      "rule_id": "R11",
+      "location": "lightrag/base.py:140",
+      "action": "Place an AI gateway in front of LLM_BINDING_HOST to cap query and KG-extraction spend per tenant/API key."
+    }
+  ],
+  "dismissed": [
+    {
+      "rule_id": "R04",
+      "location": "lightrag/kg/postgres_impl.py:1978,2389,2594,2745,3183,4791,5126,5876,5954",
+      "status": "Verified Safe",
+      "reason": "Internal schema migration DDL from hardcoded literal tables/columns or validated self.table_name; all runtime data values bind via positional $1/$2/$3 parameters."
+    },
+    {
+      "rule_id": "R04",
+      "location": "lightrag/tools/chunk_tracking_repair.py:230,232,240",
+      "status": "Verified Safe",
+      "reason": "Offline CLI repair utility; table names are whitelisted against {'objects', 'rows', 'chunks'} (line 227) and values bind via ? placeholders."
+    },
+    {
+      "rule_id": "R02",
+      "location": "lightrag/operate.py:8194,8210 & lightrag/lightrag.py:7166",
+      "status": "Verified Safe",
+      "reason": "Empty retrieval explicitly short-circuits to PROMPTS['fail_response'] with llm_generated=False without invoking the answering LLM, and chunks bind to structured references."
+    },
+    {
+      "rule_id": "R06",
+      "location": "lightrag-cli/lightrag_cli/mcp_server.py:384,401,413",
+      "status": "Verified Safe",
+      "reason": "Local stdio MCP bridge explicitly disables write tools (insert_text, upload) by default unless opted in."
+    },
+    {
+      "rule_id": "R01",
+      "location": "lightrag/kg/milvus_impl.py:3997 & lightrag/kg/qdrant_impl.py:1802",
+      "status": "Dismissed (FP)",
+      "reason": "Regex Pattern.search() calls (_SIBLING_COLLECTION_RE / _MODEL_COLLECTION_RE), not vector retrieval queries."
+    },
+    {
+      "rule_id": "R07",
+      "location": "docker-compose-full.yml, scripts/setup/*, pyproject.toml:220, mongo_impl.py:386",
+      "status": "Dismissed (FP)",
+      "reason": "Local Docker/dev fallback defaults (mongodb://root:root@localhost:27017/), setup wizard prompts, and CLI script entrypoint name 'lightrag-hash-password' (no leaked production credentials)."
+    },
+    {
+      "rule_id": "R12",
+      "location": "lightrag/kg/nano_vector_db_impl.py:122 & lightrag/utils.py:3459",
+      "status": "Verified Safe",
+      "reason": "Intentionally propagates JSONDecodeError to caller snapshot-corruption classifiers (documented contract in FileBackedSnapshotContract.md)."
+    }
+  ],
+  "unverified": [
+    {
+      "scope": "External AI Gateway & Reverse Proxy",
+      "category": "external_dependency",
+      "detail": "Per-tenant rate limiting, OIDC authentication, and daily LLM spend circuit breakers are not built into lightrag-server and must be verified in the surrounding infrastructure."
+    }
+  ],
+  "playbooks": [
+    {
+      "title": "RAG Engineering Guide & Checklist",
+      "url": "https://ai.codenice.cn/interview?module=rag&utm_source=github&utm_medium=preflight&utm_campaign=rag_agent_preflight"
+    },
+    {
+      "title": "Agent Architecture & Guardrails",
+      "url": "https://ai.codenice.cn/interview?module=agent_arch&utm_source=github&utm_medium=preflight&utm_campaign=rag_agent_preflight"
+    }
+  ]
+}

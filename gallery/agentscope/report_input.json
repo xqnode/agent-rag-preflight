@@ -1,0 +1,257 @@
+{
+  "schema_version": "1.0",
+  "project_name": "agentscope-ai/agentscope",
+  "repo_ref": "upstream/main @ 64e1ac65338a71e6f115461d03938d3eca522dbf",
+  "audited_at": "2026-12-13 07:05 UTC",
+  "auditor": "rag-agent-preflight Stage-1 + Host Agent Manual Stage-2 Verification",
+  "tech_stack": [
+    "AgentScope",
+    "FastAPI",
+    "PostgreSQL",
+    "Redis",
+    "Qdrant",
+    "Milvus",
+    "OpenAI SDK",
+    "Anthropic SDK",
+    "Google GenAI"
+  ],
+  "verdict": "BLOCK",
+  "verdict_summary": "Default OSS Setup vs Enterprise Production Gap: AgentScope provides clean primitives (PermissionMode.DEFAULT HITL tool gating, metadata_filter/per-KB RAG isolation, cache-friendly periodic time injection, and ReActConfig.max_iters=50). Direct multi-tenant web go-live with default create_app() is blocked by unauthenticated X-User-ID header identity and unrestricted stdio MCP command registration.",
+  "scan_stats": {
+    "scanned_files": 744,
+    "excluded_non_prod_files": 577,
+    "skipped_sensitive_files": 13,
+    "truncated": false,
+    "parse_error_count": 0,
+    "parse_errors": []
+  },
+  "zones": {
+    "zone_1_rag": {
+      "status": "BLOCK",
+      "score": 55,
+      "summary": "RAG vector stores support metadata_filter and DenyAllResourceAccessPolicy owner scoping, but FastAPI get_current_user_id() trusts a raw X-User-ID header without JWT verification."
+    },
+    "zone_2_tools": {
+      "status": "BLOCK",
+      "score": 55,
+      "summary": "Agent tool calls default to PermissionMode.DEFAULT (ask before execute), but create_app(allowed_stdio_commands=None) allows callers to register arbitrary local executables as stdio MCPs."
+    },
+    "zone_3_cost": {
+      "status": "WARN",
+      "score": 84,
+      "summary": "ReActConfig.max_iters=50 caps reasoning loops and time injection avoids busting system prompt prefixes; no built-in per-tenant LLM token/dollar budget circuit breaker."
+    },
+    "zone_4_resilience": {
+      "status": "WARN",
+      "score": 78,
+      "summary": "Core session SSE route cancels its feeder_task in finally:, but create_app() defaults (enable_scheduler=True, download_secret=None, LocalBlobStore) are single-replica only."
+    }
+  },
+  "findings": [
+    {
+      "rule_id": "R01",
+      "zone": "zone_1_rag",
+      "severity": "P0",
+      "title": "FastAPI app trusts unauthenticated X-User-ID header as tenant identity",
+      "file": "src/agentscope/app/deps.py",
+      "line": 35,
+      "impact": "get_current_user_id() reads the caller-supplied X-User-ID header verbatim without verifying a JWT or session token (explicitly noted in code: 'Temporary header-based identity; will be replaced by JWT auth.'). KnowledgeBaseService (and document download at _knowledge_base.py:933) relies on this user_id for tenant isolation, so direct exposure lets any caller read another tenant's knowledge bases and sessions by spoofing X-User-ID.",
+      "verification_note": "Verified on upstream/main (64e1ac65). Storage and RAG layers properly isolate by user_id and default to DenyAllResourceAccessPolicy, so closing the trust boundary requires overriding get_current_user_id or placing an authenticating gateway in front.",
+      "fix_summary": "Override FastAPI dependency get_current_user_id with verified JWT/OIDC authentication (and strip untrusted X-User-ID headers at the edge proxy).",
+      "before_code": "async def get_current_user_id(\n    x_user_id: str = Header(description=\"Temporary header-based identity...\"),\n) -> str:\n    return x_user_id",
+      "after_code": "async def get_verified_user_id(creds: HTTPAuthorizationCredentials = Depends(bearer)) -> str:\n    claims = verify_jwt(creds.credentials)\n    return claims[\"sub\"]\n\napp.dependency_overrides[get_current_user_id] = get_verified_user_id",
+      "code_snippet": {
+        "start_line": 32,
+        "hit_line": 35,
+        "lines": [
+          "from ..rag import ChunkerBase, ParserBase",
+          "",
+          "",
+          "async def get_current_user_id(",
+          "    x_user_id: str = Header(",
+          "        description=\"Caller's user ID. \"",
+          "        \"Temporary header-based identity; will be replaced by JWT auth.\","
+        ]
+      }
+    },
+    {
+      "rule_id": "R06",
+      "zone": "zone_2_tools",
+      "severity": "P0",
+      "title": "create_app() defaults allowed_stdio_commands=None (unrestricted local MCP executables)",
+      "file": "src/agentscope/app/_app.py",
+      "line": 142,
+      "impact": "When allowed_stdio_commands is left at its default None, callers can add any local executable path as a stdio MCP server to a workspace, executing arbitrary OS commands as the service user (explicitly warned in _app.py:257-268).",
+      "verification_note": "Verified on upstream/main (64e1ac65). Passing an explicit allowlist or empty list [] enforces HTTP 403 rejection on disallowed stdio MCP registrations.",
+      "fix_summary": "Pass allowed_stdio_commands=[] (or a strict allowlist of vetted wrapper binaries) to create_app() and run untrusted workloads in isolated sandbox backends.",
+      "before_code": "app = create_app(\n    storage=storage,\n    message_bus=bus,\n    workspace_manager=wm,\n)  # allowed_stdio_commands=None allows any executable",
+      "after_code": "app = create_app(\n    storage=storage,\n    message_bus=bus,\n    workspace_manager=wm,\n    allowed_stdio_commands=[],  # block arbitrary local stdio MCP binaries\n)",
+      "code_snippet": {
+        "start_line": 139,
+        "hit_line": 142,
+        "lines": [
+          "    channels: list[Type[ChannelBase]] | None = None,",
+          "    download_secret: str | None = None,",
+          "    realtime_ice_servers: list[dict[str, Any]] | None = None,",
+          "    allowed_stdio_commands: list[str] | None = None,",
+          "    title: str = \"AgentScope\",",
+          "    version: str = __version__,",
+          "    **kwargs: Any,"
+        ]
+      }
+    },
+    {
+      "rule_id": "R14",
+      "zone": "zone_4_resilience",
+      "severity": "P1",
+      "title": "Default create_app() flags assume single-replica process state (scheduler, download_secret, local blobs)",
+      "file": "src/agentscope/app/_app.py",
+      "line": 130,
+      "impact": "create_app() defaults to enable_scheduler=True (in-memory APScheduler fires every cron job once per replica), enable_channel_worker=True (duplicates bot connections across replicas), blob_store=None (local ./blobs directory), and download_secret=None (per-process random secret breaks signed download links behind a load balancer, _app.py:323-329).",
+      "verification_note": "Verified on upstream/main (64e1ac65). All four flags are documented in create_app() for dedicated multi-replica topologies.",
+      "fix_summary": "Inject a shared download_secret, external object BlobStoreBase, and set enable_scheduler=False / enable_channel_worker=False / enable_index_worker=False on stateless API replicas.",
+      "before_code": "app = create_app(storage=sql, message_bus=redis, workspace_manager=wm)",
+      "after_code": "app = create_app(\n    storage=sql, message_bus=redis, workspace_manager=wm,\n    blob_store=s3_blob_store,\n    download_secret=os.environ[\"AGENTSCOPE_DOWNLOAD_SECRET\"],\n    enable_scheduler=False, enable_channel_worker=False, enable_index_worker=False,\n)",
+      "code_snippet": {
+        "start_line": 127,
+        "hit_line": 130,
+        "lines": [
+          "    skill_hubs: list[SkillHubBase] | None = None,",
+          "    *,",
+          "    enable_channel_worker: bool = True,",
+          "    enable_scheduler: bool = True,",
+          "    extra_credentials: list[Type[CredentialBase]] | None = None,",
+          "    extra_middlewares: list[FastAPIMiddleware] | None = None,",
+          "    extra_agent_middlewares: AgentMiddlewareFactory | None = None,"
+        ]
+      }
+    },
+    {
+      "rule_id": "R11",
+      "zone": "zone_3_cost",
+      "severity": "P1",
+      "title": "No built-in per-tenant LLM token/dollar spend circuit breaker",
+      "file": "src/agentscope/agent/_config.py",
+      "line": 395,
+      "impact": "ReActConfig.max_iters=50 bounds reasoning-acting iterations per reply, but there is no built-in per-user/per-tenant token or dollar spend circuit breaker across concurrent sessions or subagents.",
+      "verification_note": "Verified on upstream/main (64e1ac65). create_app() provides extra_agent_middlewares for custom tenant quota hooks alongside external AI gateway enforcement.",
+      "fix_summary": "Enforce tenant token/cost budgets in an external AI gateway or via an extra_agent_middlewares on_model_call guard.",
+      "before_code": "ReActConfig(max_iters=50)  # caps iterations only, not tenant LLM spend",
+      "after_code": "# Enforce tenant token/dollar circuit breaker in extra_agent_middlewares or AI gateway\napp = create_app(..., extra_agent_middlewares=tenant_budget_middleware_factory)",
+      "code_snippet": {
+        "start_line": 392,
+        "hit_line": 395,
+        "lines": [
+          "class ReActConfig(BaseModel):",
+          "    \"\"\"The reasoning related configuration\"\"\"",
+          "",
+          "    max_iters: int = Field(",
+          "        title=\"Max Iterations\",",
+          "        default=50,",
+          "        ge=0,"
+        ]
+      }
+    },
+    {
+      "rule_id": "R16",
+      "zone": "zone_4_resilience",
+      "severity": "Info",
+      "title": "Internal URL fetch helper _get_bytes_from_web_url() omits requests.get() timeout",
+      "file": "src/agentscope/_utils/_common.py",
+      "line": 312,
+      "impact": "_get_bytes_from_web_url() calls requests.get(url) without timeout=, which can block indefinitely on a stalled TCP connection. Currently unreferenced by in-tree formatters after PR #3929, so runtime impact is low unless imported by downstream code.",
+      "verification_note": "Verified on upstream/main (64e1ac65). git grep confirms zero internal callers remain in src/agentscope/.",
+      "fix_summary": "Add an explicit timeout parameter (e.g., timeout=(5, 30)) to requests.get(url, timeout=timeout) or deprecate the unused helper.",
+      "before_code": "response = requests.get(url)",
+      "after_code": "response = requests.get(url, timeout=timeout)",
+      "code_snippet": {
+        "start_line": 309,
+        "hit_line": 312,
+        "lines": [
+          "",
+          "    for _ in range(max_retries):",
+          "        try:",
+          "            response = requests.get(url)",
+          "            response.raise_for_status()",
+          "            content = response.content",
+          "        except Exception as e:"
+        ]
+      }
+    }
+  ],
+  "top_actions": [
+    {
+      "title": "Replace raw X-User-ID header with verified JWT authentication",
+      "rule_id": "R01",
+      "location": "src/agentscope/app/deps.py:35",
+      "action": "Override get_current_user_id with JWT/OIDC verification and strip client-supplied X-User-ID headers at the reverse proxy."
+    },
+    {
+      "title": "Lock down allowed_stdio_commands in create_app()",
+      "rule_id": "R06",
+      "location": "src/agentscope/app/_app.py:142",
+      "action": "Pass allowed_stdio_commands=[] (or an explicit binary allowlist) to prevent arbitrary local command execution via stdio MCP registration."
+    },
+    {
+      "title": "Configure multi-replica deployment settings (secret, blob store, workers)",
+      "rule_id": "R14",
+      "location": "src/agentscope/app/_app.py:130",
+      "action": "Set shared download_secret, object BlobStore, and disable embedded scheduler/channel/index workers on stateless API replicas."
+    }
+  ],
+  "dismissed": [
+    {
+      "rule_id": "R01",
+      "location": "src/agentscope/rag/_knowledge.py:315 & src/agentscope/rag/_vdb/_qdrant.py:338",
+      "status": "Verified Safe",
+      "reason": "Vector search passes metadata_filter cleanly into Qdrant query_filter, and KnowledgeBaseService isolates KBs per owner via CollectionPerKB + DenyAllResourceAccessPolicy (auth trust boundary issue is tracked at deps.py:35)."
+    },
+    {
+      "rule_id": "R06",
+      "location": "src/agentscope/agent/_agent.py:226",
+      "status": "Verified Safe",
+      "reason": "Internal _compress_context_tool with explicit ALLOW decision; all user/external tools pass through PermissionEngine defaulting to PermissionMode.DEFAULT (ask unless allowed)."
+    },
+    {
+      "rule_id": "R08",
+      "location": "src/agentscope/agent/_agent.py:1592",
+      "status": "Verified Safe",
+      "reason": "Periodic time injection inserts a throttled context reminder block only when time_interval elapses, preserving static system prompt prefix caching."
+    },
+    {
+      "rule_id": "R15",
+      "location": "src/agentscope/app/_router/_session.py:1398",
+      "status": "Verified Safe",
+      "reason": "Session SSE generator cancels and awaits feeder_task inside its finally: block on disconnect or error."
+    },
+    {
+      "rule_id": "R15",
+      "location": "src/agentscope/app/_router/_knowledge_base.py:968 & _workspace.py:770",
+      "status": "Dismissed (N/A)",
+      "reason": "Binary document/workspace file download streams with Content-Length and nosniff headers (not LLM SSE streams)."
+    },
+    {
+      "rule_id": "R12",
+      "location": "src/agentscope/app/_chat_input_store.py:33,53 & _bus_ops.py:681",
+      "status": "Verified Safe",
+      "reason": "Deserializes internal server-authored JSON payloads from Redis/InMemory MessageBus registries rather than untrusted LLM outputs."
+    }
+  ],
+  "unverified": [
+    {
+      "scope": "Offline RAG/Agent Eval Suite",
+      "category": "eval_coverage",
+      "detail": "Stage-1 prescan detected 270 unit/integration test files but 0 dedicated offline RAG/agent benchmark eval files; verify task-specific regression evals in the adopting application repo."
+    }
+  ],
+  "playbooks": [
+    {
+      "title": "Tool Calling & AI Security Notes",
+      "url": "https://ai.codenice.cn/interview?module=tool_calling&utm_source=github&utm_medium=preflight&utm_campaign=rag_agent_preflight"
+    },
+    {
+      "title": "Agent Architecture & Guardrails",
+      "url": "https://ai.codenice.cn/interview?module=agent_arch&utm_source=github&utm_medium=preflight&utm_campaign=rag_agent_preflight"
+    }
+  ]
+}

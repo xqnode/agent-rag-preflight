@@ -57,6 +57,10 @@ python -B skills/rag-agent-preflight/scripts/prescan.py fixtures/safe-anti-fp-pa
 python -B skills/rag-agent-preflight/scripts/render_report.py ~/.rag-agent-preflight/<project>/report_input.json --project /path/to/repo --open
 ```
 
+## 3 大高星开源仓人工实审画廊（锁 Commit SHA）
+
+查看 [`gallery/`](gallery/README.md) 获取 3 份逐行验真的「**开源框架默认单租户配置 vs 企业多租户上线差距对标**」离线报告样本（`HKUDS/LightRAG`、`bytedance/deer-flow`、`agentscope-ai/agentscope`，共扫描 3,021 个生产文件，显式核验排除 24 项误报/已护栏项，并在实审过程中向官方提交 2 个真 Bug 修复 PR：[LightRAG #5196](https://github.com/HKUDS/LightRAG/pull/5196) 与 [AgentScope #4743](https://github.com/agentscope-ai/agentscope/pull/4743)）。
+
 ## 开源边界与许可协议
 
 - 仅做 Python AST 解析（JS/TS 仅提供轻量候选路径提示），不做重型多语言解析器，也不编造静态美元账单。

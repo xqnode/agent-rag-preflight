@@ -1,0 +1,1403 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%274%27 fill=%27%23145369%27/%3E%3Cpath d=%27M4.5 8.5l2.3 2.3L11.8 5.5%27 stroke=%27%23f7f8f6%27 stroke-width=%272%27 fill=%27none%27 stroke-linecap=%27round%27/%3E%3C/svg%3E">
+<title>HKUDS/LightRAG · Production Preflight (BLOCK)</title>
+<style>
+/* rag-agent-preflight — Offline Production Preflight Report Stylesheet
+ * Palette: Archival Mineral Slate (Light) / Flight-Deck Low-Glare Slate (Dark)
+ * Layout discipline: Tonal surface elevation, zero card borders, zero left stripes, zero horizontal rules.
+ */
+
+:root {
+  --bg: #eceeeb;
+  --surface: #f7f8f6;
+  --surface-alt: #e4e7e2;
+  --surface-code: #e8ebe6;
+  --surface-hover: #dfe3dd;
+  --ink: #121716;
+  --ink-2: #3d4845;
+  --ink-3: #4f5c58;
+  --accent: #145369;
+  --accent-soft: #dcebf0;
+  --accent-ink: #0f4254;
+  --control-bg: #f7f8f6;
+  --control-line: #c7ceca;
+  --table-line: #d4dad5;
+  --bar-track: #d6dcd7;
+
+  --p0-ink: #a61b1b;
+  --p0-soft: #f9e4e2;
+  --p0-stamp-bg: #a61b1b;
+  --p0-stamp-ink: #fff8f7;
+
+  --p1-ink: #924600;
+  --p1-soft: #f9ecd8;
+  --p1-stamp-bg: #9c4d00;
+  --p1-stamp-ink: #fffaf2;
+
+  --pass-ink: #0d6644;
+  --pass-soft: #dff2e9;
+  --pass-stamp-bg: #0e6544;
+  --pass-stamp-ink: #f4fcf8;
+
+  --info-ink: #224d78;
+  --info-soft: #e1ecf6;
+
+  --line-hit-bg: #f6dcd9;
+  --diff-bad-head: #f7dfdc;
+  --diff-good-head: #daf0e5;
+
+  --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", "SFMono-Regular", Menlo,
+    Consolas, monospace;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+}
+
+:root[data-theme="dark"] {
+  --bg: #0d1112;
+  --surface: #141a1c;
+  --surface-alt: #1b2326;
+  --surface-code: #101618;
+  --surface-hover: #212b2f;
+  --ink: #e8eeec;
+  --ink-2: #a8b6b2;
+  --ink-3: #7d8d88;
+  --accent: #5cb3cf;
+  --accent-soft: #17303a;
+  --accent-ink: #8fd4ea;
+  --control-bg: #182023;
+  --control-line: #2e3b40;
+  --table-line: #243034;
+  --bar-track: #253034;
+
+  --p0-ink: #ff8e85;
+  --p0-soft: #36191a;
+  --p0-stamp-bg: #9e1e20;
+  --p0-stamp-ink: #fff5f4;
+
+  --p1-ink: #f5ba67;
+  --p1-soft: #332411;
+  --p1-stamp-bg: #984e07;
+  --p1-stamp-ink: #fff8ed;
+
+  --pass-ink: #63d4a6;
+  --pass-soft: #112d23;
+  --pass-stamp-bg: #116244;
+  --pass-stamp-ink: #eefcf6;
+
+  --info-ink: #82b8e8;
+  --info-soft: #162838;
+
+  --line-hit-bg: #3b1d1e;
+  --diff-bad-head: #351a1b;
+  --diff-good-head: #122d23;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--bg);
+  padding: 12px 24px;
+}
+
+.topbar-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.brand-group {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.brand-mark {
+  font-weight: 750;
+  font-size: 14px;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+.brand-sep {
+  color: var(--ink-3);
+}
+
+.brand-project {
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--control-line);
+  background: var(--control-bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.btn:hover {
+  background: var(--surface-hover);
+}
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #f7fbfc;
+}
+
+:root[data-theme="dark"] .btn-primary {
+  color: #0b1417;
+}
+
+.btn-primary:hover {
+  filter: brightness(1.06);
+  background: var(--accent);
+}
+
+.page {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 8px 24px 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+
+/* ---------- Hero Release Gate Banner ---------- */
+.gate-hero {
+  background: var(--surface);
+  border-radius: var(--radius-lg);
+  padding: 26px 28px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(260px, 0.95fr);
+  gap: 24px;
+  align-items: start;
+}
+
+.verdict-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.verdict-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.verdict-stamp.is-block {
+  background: var(--p0-stamp-bg);
+  color: var(--p0-stamp-ink);
+}
+
+.verdict-stamp.is-conditional {
+  background: var(--p1-stamp-bg);
+  color: var(--p1-stamp-ink);
+}
+
+.verdict-stamp.is-pass {
+  background: var(--pass-stamp-bg);
+  color: var(--pass-stamp-ink);
+}
+
+.verdict-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.repo-ref {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-2);
+  background: var(--surface-alt);
+  padding: 4px 9px;
+  border-radius: var(--radius-sm);
+}
+
+.hero-title {
+  margin: 0 0 8px;
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+
+.hero-summary {
+  margin: 0 0 16px;
+  max-width: 66ch;
+  color: var(--ink-2);
+  font-size: 14.5px;
+}
+
+.meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.meta-tag {
+  font-size: 12px;
+  color: var(--ink-2);
+  background: var(--surface-alt);
+  padding: 3px 9px;
+  border-radius: var(--radius-sm);
+}
+
+.telemetry-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.telemetry-tile {
+  background: var(--surface-alt);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+}
+
+.telemetry-val {
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.telemetry-val.tone-p0 {
+  color: var(--p0-ink);
+}
+
+.telemetry-val.tone-p1 {
+  color: var(--p1-ink);
+}
+
+.telemetry-val.tone-pass {
+  color: var(--pass-ink);
+}
+
+.telemetry-lbl {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+.telemetry-sub {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--ink-3);
+}
+
+/* ---------- Section Headings ---------- */
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.section-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 750;
+  letter-spacing: -0.015em;
+}
+
+.section-note {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+/* ---------- 4-Zone Production Readiness Matrix ---------- */
+.zone-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.zone-tile {
+  appearance: none;
+  border: none;
+  text-align: left;
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: var(--radius-md);
+  padding: 18px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  cursor: pointer;
+  font-family: var(--sans);
+  transition: background-color 140ms ease;
+}
+
+.zone-tile:hover {
+  background: var(--surface-hover);
+}
+
+.zone-tile.is-selected {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.zone-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.zone-code {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-3);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pill-p0 {
+  background: var(--p0-soft);
+  color: var(--p0-ink);
+}
+
+.pill-p1 {
+  background: var(--p1-soft);
+  color: var(--p1-ink);
+}
+
+.pill-pass {
+  background: var(--pass-soft);
+  color: var(--pass-ink);
+}
+
+.pill-info {
+  background: var(--info-soft);
+  color: var(--info-ink);
+}
+
+.pill-muted {
+  background: var(--surface-alt);
+  color: var(--ink-2);
+}
+
+.zone-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  min-height: 2.6em;
+}
+
+.zone-score-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.zone-score {
+  font-size: 24px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.zone-score-max {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.zone-counts {
+  font-size: 12px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.zone-bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bar-track);
+  overflow: hidden;
+}
+
+.zone-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.zone-bar-fill.tone-p0 {
+  background: var(--p0-ink);
+}
+
+.zone-bar-fill.tone-p1 {
+  background: var(--p1-ink);
+}
+
+.zone-bar-fill.tone-pass {
+  background: var(--pass-ink);
+}
+
+.zone-bar-fill.tone-muted {
+  background: var(--ink-3);
+}
+
+.zone-summary {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  line-height: 1.45;
+}
+
+/* ---------- Top 3 Pre-Launch Actions ---------- */
+.actions-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.action-card {
+  background: var(--surface);
+  border-radius: var(--radius-md);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.action-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.action-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.action-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.action-loc {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-2);
+  background: var(--surface-alt);
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  align-self: flex-start;
+  overflow-wrap: anywhere;
+}
+
+.action-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-2);
+  flex: 1;
+}
+
+.action-jump {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+/* ---------- Findings Controls & Ledger ---------- */
+.filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.filter-groups {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.chip-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.chip-btn {
+  appearance: none;
+  padding: 5px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--control-line);
+  background: var(--control-bg);
+  color: var(--ink-2);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.chip-btn:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+.chip-btn.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #f7fbfc;
+}
+
+:root[data-theme="dark"] .chip-btn.is-active {
+  color: #0b1417;
+}
+
+.filter-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.search-input {
+  width: 220px;
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--control-line);
+  background: var(--control-bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 12.5px;
+}
+
+.search-input::placeholder {
+  color: var(--ink-3);
+}
+
+.findings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.finding-item {
+  background: var(--surface);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.finding-item[hidden] {
+  display: none;
+}
+
+.finding-head {
+  list-style: none;
+  cursor: pointer;
+  padding: 15px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.finding-head::-webkit-details-marker {
+  display: none;
+}
+
+.finding-head:hover {
+  background: var(--surface-hover);
+}
+
+.finding-head-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+  flex: 1;
+}
+
+.rule-code {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--surface-alt);
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+}
+
+.finding-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.finding-head-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.loc-pill {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink-2);
+  background: var(--surface-alt);
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+
+.chevron {
+  width: 16px;
+  height: 16px;
+  color: var(--ink-3);
+  flex-shrink: 0;
+  transition: transform 160ms ease;
+}
+
+.finding-item[open] .chevron {
+  transform: rotate(180deg);
+}
+
+.finding-body {
+  padding: 4px 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.finding-notes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.note-box {
+  background: var(--surface-alt);
+  border-radius: var(--radius-sm);
+  padding: 12px 14px;
+}
+
+.note-box:nth-child(3):last-child {
+  grid-column: 1 / -1;
+}
+
+.note-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-3);
+  margin-bottom: 4px;
+}
+
+.note-text {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink);
+  max-width: 72ch;
+}
+
+.code-block {
+  background: var(--surface-code);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.code-header {
+  padding: 7px 12px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-2);
+  background: var(--surface-alt);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.code-header.is-before {
+  background: var(--diff-bad-head);
+  color: var(--p0-ink);
+}
+
+.code-header.is-after {
+  background: var(--diff-good-head);
+  color: var(--pass-ink);
+}
+
+.code-pre {
+  margin: 0;
+  padding: 10px 0;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-x: auto;
+  tab-size: 4;
+}
+
+.code-plain {
+  padding: 12px 14px;
+  white-space: pre;
+}
+
+.code-line {
+  display: flex;
+  gap: 12px;
+  padding: 1px 14px;
+  white-space: pre;
+  min-width: max-content;
+}
+
+.code-line.is-hit {
+  background: var(--line-hit-bg);
+}
+
+.ln {
+  min-width: 34px;
+  text-align: right;
+  color: var(--ink-3);
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.diff-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.empty-state {
+  background: var(--surface);
+  border-radius: var(--radius-md);
+  padding: 24px;
+  text-align: center;
+  color: var(--ink-2);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.empty-state[hidden] {
+  display: none;
+}
+
+/* ---------- Audit Trail Tables ---------- */
+.trail-block {
+  background: var(--surface);
+  border-radius: var(--radius-md);
+  padding: 18px 20px;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.ledger-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.ledger-table th {
+  text-align: left;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-3);
+  padding: 8px 10px 10px 0;
+  border-bottom: 1px solid var(--table-line);
+  white-space: nowrap;
+}
+
+.ledger-table td {
+  padding: 10px 12px 10px 0;
+  border-bottom: 1px solid var(--table-line);
+  vertical-align: top;
+  color: var(--ink-2);
+}
+
+.ledger-table tr:last-child td {
+  border-bottom: none;
+}
+
+.mono-cell {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Footer ---------- */
+.footer-bar {
+  background: var(--surface);
+  border-radius: var(--radius-md);
+  padding: 16px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--ink-3);
+}
+
+.playbook-links {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.playbook-links a {
+  font-weight: 600;
+}
+
+/* ---------- Responsive Breakpoints ---------- */
+@media (max-width: 1020px) {
+  .gate-hero {
+    grid-template-columns: 1fr;
+  }
+
+  .zone-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 860px) {
+  .actions-grid,
+  .finding-notes,
+  .diff-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    padding: 10px 14px;
+  }
+
+  .page {
+    padding: 6px 14px 40px;
+    gap: 24px;
+  }
+
+  .gate-hero {
+    padding: 18px 16px;
+  }
+
+  .hero-title {
+    font-size: 21px;
+  }
+
+  .zone-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .zone-name {
+    min-height: auto;
+  }
+
+  .ledger-table thead {
+    display: none;
+  }
+
+  .ledger-table,
+  .ledger-table tbody,
+  .ledger-table tr,
+  .ledger-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .ledger-table tr {
+    padding: 10px 0;
+    border-bottom: 1px solid var(--table-line);
+  }
+
+  .ledger-table tr:last-child {
+    border-bottom: none;
+  }
+
+  .ledger-table td {
+    border-bottom: none;
+    padding: 3px 0;
+  }
+
+  .finding-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .finding-head-meta {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .search-input {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
+}
+
+@media print {
+  :root,
+  :root[data-theme="dark"] {
+    --bg: #ffffff;
+    --surface: #f7f8f6;
+    --surface-alt: #eceeeb;
+    --surface-code: #f1f3f0;
+    --ink: #121716;
+    --ink-2: #3d4845;
+    --ink-3: #5b6763;
+  }
+
+  .topbar-actions,
+  .filter-bar,
+  .action-jump {
+    display: none !important;
+  }
+
+  .topbar {
+    position: static;
+  }
+
+  .finding-item {
+    break-inside: avoid;
+  }
+}
+
+</style>
+</head>
+<body>
+<header class="topbar"><div class="topbar-inner"><div class="brand-group"><span class="brand-mark">rag-agent-preflight</span><span class="brand-sep">/</span><span class="brand-project">HKUDS/LightRAG</span></div><div class="topbar-actions"><button type="button" id="btn-copy-md" class="btn btn-primary">Copy Markdown</button><button type="button" id="btn-theme" class="btn" aria-pressed="false">Dark theme</button></div></div></header>
+<main class="page">
+<section class="gate-hero" aria-label="Go-Live Verdict"><div><div class="verdict-row"><span class="verdict-stamp is-block"><span class="verdict-dot" aria-hidden="true"></span>BLOCK · DO NOT SHIP</span><span class="repo-ref">upstream/main @ ff0190dc396720bce9c3cdf63be1da2e44ff0a43</span></div><h1 class="hero-title">HKUDS/LightRAG</h1><p class="hero-summary">Default OSS Setup vs Enterprise Production Gap: LightRAG excels at single-workspace graph+vector RAG (verified safe SQL migrations, built-in empty-retrieval refusal with structured citations, and MCP write tools disabled by default). Multi-tenant enterprise go-live is blocked by its default single-workspace server architecture and open guest-mode JWT fallback.</p><div class="meta-strip"><span class="meta-tag">Audited 2026-12-13 07:05 UTC</span><span class="meta-tag">Verifier: rag-agent-preflight Stage-1 + Host Agent Manual Stage-2 Verification</span><span class="meta-tag">FastAPI</span><span class="meta-tag">PostgreSQL</span><span class="meta-tag">pgvector</span><span class="meta-tag">Qdrant</span><span class="meta-tag">Milvus</span><span class="meta-tag">FAISS</span><span class="meta-tag">Redis</span><span class="meta-tag">OpenAI SDK</span></div></div><div class="telemetry-grid"><div class="telemetry-tile"><div class="telemetry-val tone-p0">1</div><div class="telemetry-lbl">P0 Blockers</div><div class="telemetry-sub">Resolve before launch</div></div><div class="telemetry-tile"><div class="telemetry-val tone-p1">3</div><div class="telemetry-lbl">P1 Warnings</div><div class="telemetry-sub">Fix or track owner</div></div><div class="telemetry-tile"><div class="telemetry-val tone-pass">7</div><div class="telemetry-lbl">Dismissed FPs</div><div class="telemetry-sub">Stage-2 safe</div></div><div class="telemetry-tile"><div class="telemetry-val ">450</div><div class="telemetry-lbl">Production Files</div><div class="telemetry-sub">1043 non-prod skipped</div></div></div></section>
+<section aria-labelledby="zones-heading"><div class="section-head"><h2 id="zones-heading" class="section-title">4-Zone Production Readiness</h2><p class="section-note">Select any zone to filter verified findings below</p></div><div class="zone-grid"><button type="button" class="zone-tile" data-zone="zone_1_rag" aria-pressed="false" title="Filter findings by RAG Grounding &amp; Cross-Tenant ACL"><div class="zone-top"><span class="zone-code">Z1</span><span class="pill pill-p0">BLOCK</span></div><div class="zone-name">RAG Grounding &amp; Cross-Tenant ACL</div><div class="zone-score-row"><span class="zone-score">30<span class="zone-score-max"> / 100</span></span><span class="zone-counts">1 P0 · 1 P1</span></div><div class="zone-bar"><div class="zone-bar-fill tone-p0" style="width:30%"></div></div><p class="zone-summary">Built-in empty-retrieval refusal (R02) and structured references are verified safe; however, lightrag-server binds one static workspace per process without per-user ACL filtering and defaults to open guest-mode auth.</p></button><button type="button" class="zone-tile" data-zone="zone_2_tools" aria-pressed="false" title="Filter findings by NL2SQL &amp; Tool Write Safety"><div class="zone-top"><span class="zone-code">Z2</span><span class="pill pill-pass">PASS</span></div><div class="zone-name">NL2SQL &amp; Tool Write Safety</div><div class="zone-score-row"><span class="zone-score">96<span class="zone-score-max"> / 100</span></span><span class="zone-counts">0 open findings</span></div><div class="zone-bar"><div class="zone-bar-fill tone-pass" style="width:96%"></div></div><p class="zone-summary">All 12 static SQL hits verified safe (hardcoded migrations / validated table names with bound params); MCP write tools are explicitly disabled by default.</p></button><button type="button" class="zone-tile" data-zone="zone_3_cost" aria-pressed="false" title="Filter findings by Cost, Prompt Cache &amp; Loop Fuses"><div class="zone-top"><span class="zone-code">Z3</span><span class="pill pill-p1">WARN</span></div><div class="zone-name">Cost, Prompt Cache &amp; Loop Fuses</div><div class="zone-score-row"><span class="zone-score">65<span class="zone-score-max"> / 100</span></span><span class="zone-counts">1 P1</span></div><div class="zone-bar"><div class="zone-bar-fill tone-p1" style="width:65%"></div></div><p class="zone-summary">max_total_tokens bounds retrieval context and concurrency limits exist, but there is no built-in per-tenant LLM token/dollar spend circuit breaker.</p></button><button type="button" class="zone-tile" data-zone="zone_4_resilience" aria-pressed="false" title="Filter findings by Crash Recovery &amp; SSE Resilience"><div class="zone-top"><span class="zone-code">Z4</span><span class="pill pill-p1">WARN</span></div><div class="zone-name">Crash Recovery &amp; SSE Resilience</div><div class="zone-score-row"><span class="zone-score">65<span class="zone-score-max"> / 100</span></span><span class="zone-counts">1 P1</span></div><div class="zone-bar"><div class="zone-bar-fill tone-p1" style="width:65%"></div></div><p class="zone-summary">Default JSON/NanoVectorDB/NetworkX storage backends enforce a single-writer in-process contract; multi-worker deployment requires external PostgreSQL/Redis/Qdrant/Milvus.</p></button></div></section>
+<section aria-labelledby="actions-heading"><div class="section-head"><h2 id="actions-heading" class="section-title">Top 3 Pre-Launch Actions</h2><p class="section-note">Ordered by production blast radius and launch gate impact</p></div><div class="actions-grid"><article class="action-card"><div class="action-top"><span class="action-num">1</span><h3 class="action-title">Enforce tenant isolation and disable open guest-mode auth</h3></div><div class="action-loc">R01 · lightrag/api/lightrag_server.py:1842</div><p class="action-desc">Isolate workspaces per tenant (or enforce server-derived ACL doc_ids) and configure TOKEN_SECRET + AUTH_ACCOUNTS / LIGHTRAG_API_KEY before network exposure.</p><button type="button" class="btn action-jump" data-jump-finding="finding-01">Inspect finding</button></article><article class="action-card"><div class="action-top"><span class="action-num">2</span><h3 class="action-title">Migrate default JSON/NetworkX storage to external database backends</h3></div><div class="action-loc">R14 · lightrag/lightrag.py:890</div><p class="action-desc">Switch KV, Vector, Graph, and DocStatus storage to PostgreSQL/pgvector (or Qdrant/Milvus + Neo4j/Redis) before running multiple API workers.</p><button type="button" class="btn action-jump" data-jump-finding="finding-04">Inspect finding</button></article><article class="action-card"><div class="action-top"><span class="action-num">3</span><h3 class="action-title">Add gateway-level per-tenant LLM spend circuit breakers</h3></div><div class="action-loc">R11 · lightrag/base.py:140</div><p class="action-desc">Place an AI gateway in front of LLM_BINDING_HOST to cap query and KG-extraction spend per tenant/API key.</p><button type="button" class="btn action-jump" data-jump-finding="finding-03">Inspect finding</button></article></div></section>
+<section id="findings-section" aria-labelledby="findings-heading"><div class="section-head"><h2 id="findings-heading" class="section-title">Verified Findings Ledger</h2><p id="findings-count" class="section-note">4 of 4 shown</p></div><div class="filter-bar"><div class="filter-groups"><div class="chip-group" role="group" aria-label="Zones"><button type="button" class="chip-btn is-active" data-filter-zone="all" aria-pressed="true">All zones</button><button type="button" class="chip-btn" data-filter-zone="zone_1_rag" aria-pressed="false">Z1 RAG</button><button type="button" class="chip-btn" data-filter-zone="zone_2_tools" aria-pressed="false">Z2 Tools</button><button type="button" class="chip-btn" data-filter-zone="zone_3_cost" aria-pressed="false">Z3 Cost</button><button type="button" class="chip-btn" data-filter-zone="zone_4_resilience" aria-pressed="false">Z4 Resilience</button></div><div class="chip-group" role="group" aria-label="Severity"><button type="button" class="chip-btn is-active" data-filter-sev="all" aria-pressed="true">All</button><button type="button" class="chip-btn" data-filter-sev="P0" aria-pressed="false">P0</button><button type="button" class="chip-btn" data-filter-sev="P1" aria-pressed="false">P1</button><button type="button" class="chip-btn" data-filter-sev="Info" aria-pressed="false">Info</button></div></div><div class="filter-right"><input id="filter-search" class="search-input" type="search" placeholder="Filter rule, file, or keyword..." aria-label="Filter findings"><button type="button" id="btn-toggle-all" class="btn">Expand all</button></div></div><div class="findings-list"><details class="finding-item" id="finding-01" data-zone="zone_1_rag" data-sev="P0" data-search="R01 P0 Z1 Single-workspace server architecture lacks per-tenant / per-user ACL retrieval filtering lightrag/api/lightrag_server.py:1842 lightrag-server instantiates a single LightRAG(workspace=args.workspace) per process. Although storage backends (pgvector, Qdrant, Milvus) filter by that static workspace, HTTP /query endpoints carry no authenticated tenant_id/ACL filter (multi-workspace server isolation remains an open design RFC #3631 / #2904). Deploying one shared server across multiple enterprise tenants leaks all indexed documents and graph entities across users. Run one isolated lightrag-server instance/workspace per tenant behind an authenticating API gateway, or enforce server-derived allowed doc_ids/tenant ACLs before invoking aquery_llm()." open><summary class="finding-head"><div class="finding-head-main"><span class="pill pill-p0">P0 Blocker</span><span class="rule-code">R01 · Z1</span><span class="finding-title">Single-workspace server architecture lacks per-tenant / per-user ACL retrieval filtering</span></div><div class="finding-head-meta"><span class="loc-pill">lightrag/api/lightrag_server.py:1842</span><svg class="chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div></summary><div class="finding-body"><div class="finding-notes"><div class="note-box"><div class="note-label">Production impact</div><p class="note-text">lightrag-server instantiates a single LightRAG(workspace=args.workspace) per process. Although storage backends (pgvector, Qdrant, Milvus) filter by that static workspace, HTTP /query endpoints carry no authenticated tenant_id/ACL filter (multi-workspace server isolation remains an open design RFC #3631 / #2904). Deploying one shared server across multiple enterprise tenants leaks all indexed documents and graph entities across users.</p></div><div class="note-box"><div class="note-label">Minimal fix</div><p class="note-text">Run one isolated lightrag-server instance/workspace per tenant behind an authenticating API gateway, or enforce server-derived allowed doc_ids/tenant ACLs before invoking aquery_llm().</p></div><div class="note-box"><div class="note-label">Stage-2 cross-file verification</div><p class="note-text">Verified on upstream/main (ff0190dc). PGVectorStorage.query (postgres_impl.py:5770) and QdrantVectorDBStorage.query (qdrant_impl.py:949) filter by self.workspace (process-static) and optional caller-supplied doc_ids rather than authenticated tenant claims.</p></div></div><div class="code-block"><div class="code-header"><span>Source evidence (read-only · redacted)</span><span class="mono-cell">lightrag/api/lightrag_server.py:1842</span></div><pre class="code-pre"><div class="code-line"><span class="ln">1839</span><span></span></div><div class="code-line"><span class="ln">1840</span><span>    app.add_middleware(</span></div><div class="code-line"><span class="ln">1841</span><span>        StartupErrorMiddleware,</span></div><div class="code-line is-hit"><span class="ln">1842</span><span>        workspace=args.workspace,</span></div><div class="code-line"><span class="ln">1843</span><span>        vector_storage=args.vector_storage,</span></div><div class="code-line"><span class="ln">1844</span><span>    )</span></div><div class="code-line"><span class="ln">1845</span><span></span></div></pre></div><div class="diff-grid"><div class="code-block"><div class="code-header is-before"><span>Before (Current pattern)</span></div><pre class="code-pre code-plain"># Single process-wide LightRAG instance shared by all callers
+rag = LightRAG(working_dir=args.working_dir, workspace=args.workspace)</pre></div><div class="code-block"><div class="code-header is-after"><span>After (Minimal fix)</span></div><pre class="code-pre code-plain"># Resolve authenticated tenant workspace + server-enforced ACL doc_ids at gateway
+tenant_rag = tenant_registry.get(auth.tenant_id)
+param.doc_ids = acl_service.allowed_doc_ids(auth.user_id, auth.tenant_id)
+result = await tenant_rag.aquery_llm(req.query, param=param)</pre></div></div></div></details><details class="finding-item" id="finding-02" data-zone="zone_1_rag" data-sev="P1" data-search="R01 P1 Z1 Default startup falls back to open guest-mode JWT with public default secret lightrag/api/auth.py:68 When AUTH_ACCOUNTS and LIGHTRAG_API_KEY are unset (default OSS launch), AuthHandler falls back to DEFAULT_TOKEN_SECRET and utils_api.py:531-534 permits guest tokens on all RAG query and document management endpoints. Set strong TOKEN_SECRET + AUTH_ACCOUNTS (or LIGHTRAG_API_KEY behind TLS/OIDC proxy) and restrict WHITELIST_PATHS before exposing the server beyond localhost."><summary class="finding-head"><div class="finding-head-main"><span class="pill pill-p1">P1 Warning</span><span class="rule-code">R01 · Z1</span><span class="finding-title">Default startup falls back to open guest-mode JWT with public default secret</span></div><div class="finding-head-meta"><span class="loc-pill">lightrag/api/auth.py:68</span><svg class="chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div></summary><div class="finding-body"><div class="finding-notes"><div class="note-box"><div class="note-label">Production impact</div><p class="note-text">When AUTH_ACCOUNTS and LIGHTRAG_API_KEY are unset (default OSS launch), AuthHandler falls back to DEFAULT_TOKEN_SECRET and utils_api.py:531-534 permits guest tokens on all RAG query and document management endpoints.</p></div><div class="note-box"><div class="note-label">Minimal fix</div><p class="note-text">Set strong TOKEN_SECRET + AUTH_ACCOUNTS (or LIGHTRAG_API_KEY behind TLS/OIDC proxy) and restrict WHITELIST_PATHS before exposing the server beyond localhost.</p></div><div class="note-box"><div class="note-label">Stage-2 cross-file verification</div><p class="note-text">Verified on upstream/main (ff0190dc). LightRAG intentionally supports open local launch and hardens API-key-only mode against guest-token bypass (GHSA-f4vv-55c2-5789), so production simply requires explicit credentials.</p></div></div><div class="code-block"><div class="code-header"><span>Source evidence (read-only · redacted)</span><span class="mono-cell">lightrag/api/auth.py:68</span></div><pre class="code-pre"><div class="code-line"><span class="ln">65</span><span>                raise ValueError(</span></div><div class="code-line"><span class="ln">66</span><span>                    &quot;TOKEN_SECRET must be explicitly set to a non-default value when AUTH_ACCOUNTS is configured.&quot;</span></div><div class="code-line"><span class="ln">67</span><span>                )</span></div><div class="code-line is-hit"><span class="ln">68</span><span>            self.secret = DEFAULT_TOKEN_SECRET</span></div><div class="code-line"><span class="ln">69</span><span>            logger.warning(</span></div><div class="code-line"><span class="ln">70</span><span>                &quot;TOKEN_SECRET not set and AUTH_ACCOUNTS is not configured. &quot;</span></div><div class="code-line"><span class="ln">71</span><span>                &quot;Falling back to the default guest-mode JWT secret. &quot;</span></div></pre></div><div class="diff-grid"><div class="code-block"><div class="code-header is-before"><span>Before (Current pattern)</span></div><pre class="code-pre code-plain"># .env (unset defaults -&gt; open guest-mode access)
+AUTH_ACCOUNTS=
+TOKEN_SECRET=
+[REDACTED]</pre></div><div class="code-block"><div class="code-header is-after"><span>After (Minimal fix)</span></div><pre class="code-pre code-plain"># .env (production authenticated mode)
+AUTH_ACCOUNTS=admin:&lt;bcrypt-or-strong-password&gt;
+TOKEN_SECRET=[REDACTED]
+LIGHTRAG_API_KEY=[REDACTED]</pre></div></div></div></details><details class="finding-item" id="finding-03" data-zone="zone_3_cost" data-sev="P1" data-search="R11 P1 Z3 No built-in per-tenant LLM token/dollar spend circuit breaker lightrag/base.py:140 QueryParam.max_total_tokens caps context tokens per query and priority_limit_async_func_call bounds concurrency, while LLM bindings track token counts via TokenTracker. However, no built-in per-user/per-tenant daily spend cap or budget circuit breaker exists across queries and document KG extraction. Route LLM_BINDING_HOST through an enterprise AI gateway enforcing per-tenant TPM/dollar ceilings, fallback models, and rate limits."><summary class="finding-head"><div class="finding-head-main"><span class="pill pill-p1">P1 Warning</span><span class="rule-code">R11 · Z3</span><span class="finding-title">No built-in per-tenant LLM token/dollar spend circuit breaker</span></div><div class="finding-head-meta"><span class="loc-pill">lightrag/base.py:140</span><svg class="chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div></summary><div class="finding-body"><div class="finding-notes"><div class="note-box"><div class="note-label">Production impact</div><p class="note-text">QueryParam.max_total_tokens caps context tokens per query and priority_limit_async_func_call bounds concurrency, while LLM bindings track token counts via TokenTracker. However, no built-in per-user/per-tenant daily spend cap or budget circuit breaker exists across queries and document KG extraction.</p></div><div class="note-box"><div class="note-label">Minimal fix</div><p class="note-text">Route LLM_BINDING_HOST through an enterprise AI gateway enforcing per-tenant TPM/dollar ceilings, fallback models, and rate limits.</p></div><div class="note-box"><div class="note-label">Stage-2 cross-file verification</div><p class="note-text">Verified on upstream/main (ff0190dc). Ingestion entity/relation extraction fans out multiple LLM calls per chunk, making gateway-level budget enforcement critical for multi-user deployments.</p></div></div><div class="code-block"><div class="code-header"><span>Source evidence (read-only · redacted)</span><span class="mono-cell">lightrag/base.py:140</span></div><pre class="code-pre"><div class="code-line"><span class="ln">137</span><span>    )</span></div><div class="code-line"><span class="ln">138</span><span>    &quot;&quot;&quot;Maximum number of tokens allocated for relationship context in unified token control system.&quot;&quot;&quot;</span></div><div class="code-line"><span class="ln">139</span><span></span></div><div class="code-line is-hit"><span class="ln">140</span><span>    max_total_tokens: int = get_env_value(</span></div><div class="code-line"><span class="ln">141</span><span>        &quot;MAX_TOTAL_TOKENS&quot;, DEFAULT_MAX_TOTAL_TOKENS, int</span></div><div class="code-line"><span class="ln">142</span><span>    )</span></div><div class="code-line"><span class="ln">143</span><span>    &quot;&quot;&quot;Maximum total tokens budget for the entire query context (entities + relations + chunks + system prompt).&quot;&quot;&quot;</span></div></pre></div><div class="diff-grid"><div class="code-block"><div class="code-header is-before"><span>Before (Current pattern)</span></div><pre class="code-pre code-plain">LLM_BINDING_HOST=https://api.openai.com/v1  # direct provider call, no tenant budget cap</pre></div><div class="code-block"><div class="code-header is-after"><span>After (Minimal fix)</span></div><pre class="code-pre code-plain">LLM_BINDING_HOST=https://ai-gateway.internal/v1  # enforces tenant token/cost circuit breaker</pre></div></div></div></details><details class="finding-item" id="finding-04" data-zone="zone_4_resilience" data-sev="P1" data-search="R14 P1 Z4 Default file-backed in-process storage backends are single-writer only lightrag/lightrag.py:890 LightRAG defaults to JsonKVStorage, NanoVectorDBStorage, and NetworkXStorage (lightrag.py:890-896). NanoVectorDBStorage keeps vectors in process memory serialized to local JSON snapshots with a strict single-writer-per-workspace invariant (nano_vector_db_impl.py:139-151), preventing safe multi-replica horizontal scaling. Configure LIGHTRAG_KV_STORAGE=PGKVStorage, LIGHTRAG_VECTOR_STORAGE=PGVectorStorage (or Qdrant/Milvus), LIGHTRAG_GRAPH_STORAGE=PGGraphStorage (or Neo4j), and LIGHTRAG_DOC_STATUS_STORAGE=PGDocStatusStorage."><summary class="finding-head"><div class="finding-head-main"><span class="pill pill-p1">P1 Warning</span><span class="rule-code">R14 · Z4</span><span class="finding-title">Default file-backed in-process storage backends are single-writer only</span></div><div class="finding-head-meta"><span class="loc-pill">lightrag/lightrag.py:890</span><svg class="chevron" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></div></summary><div class="finding-body"><div class="finding-notes"><div class="note-box"><div class="note-label">Production impact</div><p class="note-text">LightRAG defaults to JsonKVStorage, NanoVectorDBStorage, and NetworkXStorage (lightrag.py:890-896). NanoVectorDBStorage keeps vectors in process memory serialized to local JSON snapshots with a strict single-writer-per-workspace invariant (nano_vector_db_impl.py:139-151), preventing safe multi-replica horizontal scaling.</p></div><div class="note-box"><div class="note-label">Minimal fix</div><p class="note-text">Configure LIGHTRAG_KV_STORAGE=PGKVStorage, LIGHTRAG_VECTOR_STORAGE=PGVectorStorage (or Qdrant/Milvus), LIGHTRAG_GRAPH_STORAGE=PGGraphStorage (or Neo4j), and LIGHTRAG_DOC_STATUS_STORAGE=PGDocStatusStorage.</p></div><div class="note-box"><div class="note-label">Stage-2 cross-file verification</div><p class="note-text">Verified on upstream/main (ff0190dc). Production external storage implementations (PGKVStorage, PGVectorStorage, PGGraphStorage, Qdrant, Milvus, Redis, Neo4j) are already bundled in lightrag/kg/.</p></div></div><div class="code-block"><div class="code-header"><span>Source evidence (read-only · redacted)</span><span class="mono-cell">lightrag/lightrag.py:890</span></div><pre class="code-pre"><div class="code-line"><span class="ln">887</span><span>    # Storage</span></div><div class="code-line"><span class="ln">888</span><span>    # ---</span></div><div class="code-line"><span class="ln">889</span><span></span></div><div class="code-line is-hit"><span class="ln">890</span><span>    kv_storage: str = field(default=&quot;JsonKVStorage&quot;)</span></div><div class="code-line"><span class="ln">891</span><span>    &quot;&quot;&quot;Storage backend for key-value data.&quot;&quot;&quot;</span></div><div class="code-line"><span class="ln">892</span><span></span></div><div class="code-line"><span class="ln">893</span><span>    vector_storage: str = field(default=&quot;NanoVectorDBStorage&quot;)</span></div></pre></div><div class="diff-grid"><div class="code-block"><div class="code-header is-before"><span>Before (Current pattern)</span></div><pre class="code-pre code-plain">kv_storage: str = field(default=&quot;JsonKVStorage&quot;)
+vector_storage: str = field(default=&quot;NanoVectorDBStorage&quot;)
+graph_storage: str = field(default=&quot;NetworkXStorage&quot;)</pre></div><div class="code-block"><div class="code-header is-after"><span>After (Minimal fix)</span></div><pre class="code-pre code-plain">LIGHTRAG_KV_STORAGE=PGKVStorage
+LIGHTRAG_VECTOR_STORAGE=PGVectorStorage
+LIGHTRAG_GRAPH_STORAGE=PGGraphStorage
+LIGHTRAG_DOC_STATUS_STORAGE=PGDocStatusStorage</pre></div></div></div></details></div><div id="findings-empty" class="empty-state" hidden><span>No findings match the current filter combination.</span><button type="button" id="btn-reset-filters" class="btn">Reset filters</button></div></section>
+<section aria-labelledby="dismissed-heading"><div class="section-head"><h2 id="dismissed-heading" class="section-title">Dismissed &amp; Verified Safe</h2><p class="section-note">False positives excluded via cross-file inspection</p></div><div class="trail-block"><div class="table-wrap"><table class="ledger-table"><thead><tr><th>Rule</th><th>Location / Scope</th><th>Disposition</th><th>Stage-2 Verification Reason</th></tr></thead><tbody><tr><td class="mono-cell">R04</td><td class="mono-cell">lightrag/kg/postgres_impl.py:1978,2389,2594,2745,3183,4791,5126,5876,5954</td><td><span class="pill pill-pass">Verified Safe</span></td><td>Internal schema migration DDL from hardcoded literal tables/columns or validated self.table_name; all runtime data values bind via positional $1/$2/$3 parameters.</td></tr><tr><td class="mono-cell">R04</td><td class="mono-cell">lightrag/tools/chunk_tracking_repair.py:230,232,240</td><td><span class="pill pill-pass">Verified Safe</span></td><td>Offline CLI repair utility; table names are whitelisted against {&#x27;objects&#x27;, &#x27;rows&#x27;, &#x27;chunks&#x27;} (line 227) and values bind via ? placeholders.</td></tr><tr><td class="mono-cell">R02</td><td class="mono-cell">lightrag/operate.py:8194,8210 &amp; lightrag/lightrag.py:7166</td><td><span class="pill pill-pass">Verified Safe</span></td><td>Empty retrieval explicitly short-circuits to PROMPTS[&#x27;fail_response&#x27;] with llm_generated=False without invoking the answering LLM, and chunks bind to structured references.</td></tr><tr><td class="mono-cell">R06</td><td class="mono-cell">lightrag-cli/lightrag_cli/mcp_server.py:384,401,413</td><td><span class="pill pill-pass">Verified Safe</span></td><td>Local stdio MCP bridge explicitly disables write tools (insert_text, upload) by default unless opted in.</td></tr><tr><td class="mono-cell">R01</td><td class="mono-cell">lightrag/kg/milvus_impl.py:3997 &amp; lightrag/kg/qdrant_impl.py:1802</td><td><span class="pill pill-pass">Dismissed (FP)</span></td><td>Regex Pattern.search() calls (_SIBLING_COLLECTION_RE / _MODEL_COLLECTION_RE), not vector retrieval queries.</td></tr><tr><td class="mono-cell">R07</td><td class="mono-cell">docker-compose-full.yml, scripts/setup/*, pyproject.toml:220, mongo_impl.py:386</td><td><span class="pill pill-pass">Dismissed (FP)</span></td><td>Local Docker/dev fallback defaults (mongodb://root:[REDACTED]@localhost:27017/), setup wizard prompts, and CLI script entrypoint name &#x27;lightrag-hash-password&#x27; (no leaked production credentials).</td></tr><tr><td class="mono-cell">R12</td><td class="mono-cell">lightrag/kg/nano_vector_db_impl.py:122 &amp; lightrag/utils.py:3459</td><td><span class="pill pill-pass">Verified Safe</span></td><td>Intentionally propagates JSONDecodeError to caller snapshot-corruption classifiers (documented contract in FileBackedSnapshotContract.md).</td></tr></tbody></table></div></div></section>
+<section aria-labelledby="unverified-heading"><div class="section-head"><h2 id="unverified-heading" class="section-title">Unverified Scopes &amp; Parse Diagnostics</h2><p class="section-note">Explicit blind-spot disclosure (never silently omitted)</p></div><div class="trail-block"><div class="table-wrap"><table class="ledger-table"><thead><tr><th>File / Boundary</th><th>Category</th><th>Details</th></tr></thead><tbody><tr><td class="mono-cell">External AI Gateway &amp; Reverse Proxy</td><td><span class="pill pill-muted">external_dependency</span></td><td>Per-tenant rate limiting, OIDC authentication, and daily LLM spend circuit breakers are not built into lightrag-server and must be verified in the surrounding infrastructure.</td></tr></tbody></table></div></div></section>
+<footer class="footer-bar"><span>Generated locally by rag-agent-preflight · Python stdlib only · Zero network calls · Redacted output</span><div class="playbook-links"><a href="https://ai.codenice.cn/interview?module=rag&amp;utm_source=github&amp;utm_medium=preflight&amp;utm_campaign=rag_agent_preflight" target="_blank" rel="noopener noreferrer">RAG Engineering Guide &amp; Checklist</a><a href="https://ai.codenice.cn/interview?module=agent_arch&amp;utm_source=github&amp;utm_medium=preflight&amp;utm_campaign=rag_agent_preflight" target="_blank" rel="noopener noreferrer">Agent Architecture &amp; Guardrails</a></div></footer>
+</main>
+<script type="application/json" id="preflight-markdown-data">{"markdown": "# Production Preflight Report: HKUDS/LightRAG\n\n**Go-Live Verdict**: `BLOCK` (P0 Blockers: 1, P1 Warnings: 3, Dismissed FPs: 7)\n**Target Ref**: `upstream/main @ ff0190dc396720bce9c3cdf63be1da2e44ff0a43` · **Audited**: 2026-12-13 07:05 UTC\n\nDefault OSS Setup vs Enterprise Production Gap: LightRAG excels at single-workspace graph+vector RAG (verified safe SQL migrations, built-in empty-retrieval refusal with structured citations, and MCP write tools disabled by default). Multi-tenant enterprise go-live is blocked by its default single-workspace server architecture and open guest-mode JWT fallback.\n\n## 4-Zone Readiness\n\n| Zone | Status | Score | Summary |\n| :--- | :---: | :---: | :--- |\n| Z1 RAG Grounding \u0026 Cross-Tenant ACL | BLOCK | 30/100 | Built-in empty-retrieval refusal (R02) and structured references are verified safe; however, lightrag-server binds one static workspace per process without per-user ACL filtering and defaults to open guest-mode auth. |\n| Z2 NL2SQL \u0026 Tool Write Safety | PASS | 96/100 | All 12 static SQL hits verified safe (hardcoded migrations / validated table names with bound params); MCP write tools are explicitly disabled by default. |\n| Z3 Cost, Prompt Cache \u0026 Loop Fuses | WARN | 65/100 | max_total_tokens bounds retrieval context and concurrency limits exist, but there is no built-in per-tenant LLM token/dollar spend circuit breaker. |\n| Z4 Crash Recovery \u0026 SSE Resilience | WARN | 65/100 | Default JSON/NanoVectorDB/NetworkX storage backends enforce a single-writer in-process contract; multi-worker deployment requires external PostgreSQL/Redis/Qdrant/Milvus. |\n\n## Verified Findings\n\n| Rule | Severity | Location | Impact | Minimal Fix |\n| :---: | :---: | :--- | :--- | :--- |\n| R01 | P0 | `lightrag/api/lightrag_server.py:1842` | lightrag-server instantiates a single LightRAG(workspace=args.workspace) per process. Although storage backends (pgvector, Qdrant, Milvus) filter by that static workspace, HTTP /query endpoints carry no authenticated tenant_id/ACL filter (multi-workspace server isolation remains an open design RFC #3631 / #2904). Deploying one shared server across multiple enterprise tenants leaks all indexed documents and graph entities across users. | Run one isolated lightrag-server instance/workspace per tenant behind an authenticating API gateway, or enforce server-derived allowed doc_ids/tenant ACLs before invoking aquery_llm(). |\n| R01 | P1 | `lightrag/api/auth.py:68` | When AUTH_ACCOUNTS and LIGHTRAG_API_KEY are unset (default OSS launch), AuthHandler falls back to DEFAULT_TOKEN_SECRET and utils_api.py:531-534 permits guest tokens on all RAG query and document management endpoints. | Set strong TOKEN_SECRET + AUTH_ACCOUNTS (or LIGHTRAG_API_KEY behind TLS/OIDC proxy) and restrict WHITELIST_PATHS before exposing the server beyond localhost. |\n| R11 | P1 | `lightrag/base.py:140` | QueryParam.max_total_tokens caps context tokens per query and priority_limit_async_func_call bounds concurrency, while LLM bindings track token counts via TokenTracker. However, no built-in per-user/per-tenant daily spend cap or budget circuit breaker exists across queries and document KG extraction. | Route LLM_BINDING_HOST through an enterprise AI gateway enforcing per-tenant TPM/dollar ceilings, fallback models, and rate limits. |\n| R14 | P1 | `lightrag/lightrag.py:890` | LightRAG defaults to JsonKVStorage, NanoVectorDBStorage, and NetworkXStorage (lightrag.py:890-896). NanoVectorDBStorage keeps vectors in process memory serialized to local JSON snapshots with a strict single-writer-per-workspace invariant (nano_vector_db_impl.py:139-151), preventing safe multi-replica horizontal scaling. | Configure LIGHTRAG_KV_STORAGE=PGKVStorage, LIGHTRAG_VECTOR_STORAGE=PGVectorStorage (or Qdrant/Milvus), LIGHTRAG_GRAPH_STORAGE=PGGraphStorage (or Neo4j), and LIGHTRAG_DOC_STATUS_STORAGE=PGDocStatusStorage. |\n\n## Top Pre-Launch Actions\n\n1. **Enforce tenant isolation and disable open guest-mode auth** (`lightrag/api/lightrag_server.py:1842`): Isolate workspaces per tenant (or enforce server-derived ACL doc_ids) and configure TOKEN_SECRET + AUTH_ACCOUNTS / LIGHTRAG_API_KEY before network exposure.\n2. **Migrate default JSON/NetworkX storage to external database backends** (`lightrag/lightrag.py:890`): Switch KV, Vector, Graph, and DocStatus storage to PostgreSQL/pgvector (or Qdrant/Milvus + Neo4j/Redis) before running multiple API workers.\n3. **Add gateway-level per-tenant LLM spend circuit breakers** (`lightrag/base.py:140`): Place an AI gateway in front of LLM_BINDING_HOST to cap query and KG-extraction spend per tenant/API key.\n\n## Dismissed / Verified Safe\n\n- `R04` (`lightrag/kg/postgres_impl.py:1978,2389,2594,2745,3183,4791,5126,5876,5954`): Internal schema migration DDL from hardcoded literal tables/columns or validated self.table_name; all runtime data values bind via positional $1/$2/$3 parameters.\n- `R04` (`lightrag/tools/chunk_tracking_repair.py:230,232,240`): Offline CLI repair utility; table names are whitelisted against {'objects', 'rows', 'chunks'} (line 227) and values bind via ? placeholders.\n- `R02` (`lightrag/operate.py:8194,8210 \u0026 lightrag/lightrag.py:7166`): Empty retrieval explicitly short-circuits to PROMPTS['fail_response'] with llm_generated=False without invoking the answering LLM, and chunks bind to structured references.\n- `R06` (`lightrag-cli/lightrag_cli/mcp_server.py:384,401,413`): Local stdio MCP bridge explicitly disables write tools (insert_text, upload) by default unless opted in.\n- `R01` (`lightrag/kg/milvus_impl.py:3997 \u0026 lightrag/kg/qdrant_impl.py:1802`): Regex Pattern.search() calls (_SIBLING_COLLECTION_RE / _MODEL_COLLECTION_RE), not vector retrieval queries.\n- `R07` (`docker-compose-full.yml, scripts/setup/*, pyproject.toml:220, mongo_impl.py:386`): Local Docker/dev fallback defaults (mongodb://root:[REDACTED]@localhost:27017/), setup wizard prompts, and CLI script entrypoint name 'lightrag-hash-password' (no leaked production credentials).\n- `R12` (`lightrag/kg/nano_vector_db_impl.py:122 \u0026 lightrag/utils.py:3459`): Intentionally propagates JSONDecodeError to caller snapshot-corruption classifiers (documented contract in FileBackedSnapshotContract.md).\n\n## Unverified / Parse Diagnostics\n\n- `External AI Gateway \u0026 Reverse Proxy` [external_dependency]: Per-tenant rate limiting, OIDC authentication, and daily LLM spend circuit breakers are not built into lightrag-server and must be verified in the surrounding infrastructure.\n"}</script>
+<script>
+/* rag-agent-preflight — Offline Interactive Controls (zero external dependencies) */
+(function () {
+  "use strict";
+
+  var STORAGE_KEY = "rag_agent_preflight_theme";
+  var root = document.documentElement;
+  var themeBtn = document.getElementById("btn-theme");
+  var copyBtn = document.getElementById("btn-copy-md");
+  var toggleAllBtn = document.getElementById("btn-toggle-all");
+  var searchInput = document.getElementById("filter-search");
+  var resetBtn = document.getElementById("btn-reset-filters");
+  var emptyState = document.getElementById("findings-empty");
+  var visibleCounter = document.getElementById("findings-count");
+
+  var zoneBtns = Array.prototype.slice.call(document.querySelectorAll("[data-filter-zone]"));
+  var sevBtns = Array.prototype.slice.call(document.querySelectorAll("[data-filter-sev]"));
+  var zoneTiles = Array.prototype.slice.call(document.querySelectorAll(".zone-tile[data-zone]"));
+  var findings = Array.prototype.slice.call(document.querySelectorAll(".finding-item"));
+  var jumpBtns = Array.prototype.slice.call(document.querySelectorAll("[data-jump-finding]"));
+
+  var state = { zone: "all", sev: "all", query: "" };
+
+  function safeGetStorage(key) {
+    try {
+      return window.localStorage.getItem(key);
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  function safeSetStorage(key, val) {
+    try {
+      window.localStorage.setItem(key, val);
+    } catch (_err) {
+      /* Ignore file:// storage restrictions cleanly. */
+    }
+  }
+
+  function applyTheme(theme) {
+    root.setAttribute("data-theme", theme);
+    if (themeBtn) {
+      var isDark = theme === "dark";
+      themeBtn.textContent = isDark ? "Light theme" : "Dark theme";
+      themeBtn.setAttribute("aria-pressed", String(isDark));
+    }
+  }
+
+  function initTheme() {
+    var saved = safeGetStorage(STORAGE_KEY);
+    if (saved === "light" || saved === "dark") {
+      applyTheme(saved);
+      return;
+    }
+    var prefersDark =
+      window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    applyTheme(prefersDark ? "dark" : "light");
+  }
+
+  function updateToggleAllLabel() {
+    if (!toggleAllBtn) return;
+    var shown = findings.filter(function (el) {
+      return !el.hidden;
+    });
+    var allOpen =
+      shown.length > 0 &&
+      shown.every(function (el) {
+        return el.open;
+      });
+    toggleAllBtn.textContent = allOpen ? "Collapse all" : "Expand all";
+  }
+
+  function applyFilters() {
+    var q = state.query.trim().toLowerCase();
+    var visible = 0;
+
+    findings.forEach(function (item) {
+      var zMatch = state.zone === "all" || item.getAttribute("data-zone") === state.zone;
+      var sMatch = state.sev === "all" || item.getAttribute("data-sev") === state.sev;
+      var hay = (item.getAttribute("data-search") || "").toLowerCase();
+      var qMatch = !q || hay.indexOf(q) !== -1;
+      var show = zMatch && sMatch && qMatch;
+      item.hidden = !show;
+      if (show) visible += 1;
+    });
+
+    zoneBtns.forEach(function (btn) {
+      var active = btn.getAttribute("data-filter-zone") === state.zone;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+
+    zoneTiles.forEach(function (tile) {
+      var active = tile.getAttribute("data-zone") === state.zone;
+      tile.classList.toggle("is-selected", active);
+      tile.setAttribute("aria-pressed", String(active));
+    });
+
+    sevBtns.forEach(function (btn) {
+      var active = btn.getAttribute("data-filter-sev") === state.sev;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+
+    if (visibleCounter) {
+      visibleCounter.textContent = visible + " of " + findings.length + " shown";
+    }
+    if (emptyState && findings.length > 0) {
+      emptyState.hidden = visible > 0;
+    }
+    updateToggleAllLabel();
+  }
+
+  function readMarkdownPayload() {
+    var node = document.getElementById("preflight-markdown-data");
+    if (!node) return "";
+    try {
+      var parsed = JSON.parse(node.textContent || "{}");
+      return typeof parsed.markdown === "string" ? parsed.markdown : "";
+    } catch (_err) {
+      return "";
+    }
+  }
+
+  function copyWithFallback(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard
+        .writeText(text)
+        .then(function () {
+          return true;
+        })
+        .catch(function () {
+          return legacyCopy(text);
+        });
+    }
+    return Promise.resolve(legacyCopy(text));
+  }
+
+  function legacyCopy(text) {
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      return Boolean(document.execCommand("copy"));
+    } catch (_err) {
+      return false;
+    } finally {
+      document.body.removeChild(ta);
+    }
+  }
+
+  if (themeBtn) {
+    themeBtn.addEventListener("click", function () {
+      var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      applyTheme(next);
+      safeSetStorage(STORAGE_KEY, next);
+    });
+  }
+
+  if (copyBtn) {
+    copyBtn.addEventListener("click", function () {
+      var md = readMarkdownPayload();
+      if (!md) return;
+      copyWithFallback(md).then(function (ok) {
+        copyBtn.textContent = ok ? "Copied Markdown" : "Copy failed";
+        window.setTimeout(function () {
+          copyBtn.textContent = "Copy Markdown";
+        }, 1800);
+      });
+    });
+  }
+
+  zoneBtns.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      state.zone = btn.getAttribute("data-filter-zone") || "all";
+      applyFilters();
+    });
+  });
+
+  zoneTiles.forEach(function (tile) {
+    tile.addEventListener("click", function () {
+      var target = tile.getAttribute("data-zone") || "all";
+      state.zone = state.zone === target ? "all" : target;
+      applyFilters();
+      var ledger = document.getElementById("findings-section");
+      if (ledger && state.zone !== "all") {
+        ledger.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+  });
+
+  sevBtns.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      state.sev = btn.getAttribute("data-filter-sev") || "all";
+      applyFilters();
+    });
+  });
+
+  if (searchInput) {
+    searchInput.addEventListener("input", function () {
+      state.query = searchInput.value || "";
+      applyFilters();
+    });
+  }
+
+  if (toggleAllBtn) {
+    toggleAllBtn.addEventListener("click", function () {
+      var shown = findings.filter(function (el) {
+        return !el.hidden;
+      });
+      var allOpen =
+        shown.length > 0 &&
+        shown.every(function (el) {
+          return el.open;
+        });
+      shown.forEach(function (el) {
+        el.open = !allOpen;
+      });
+      updateToggleAllLabel();
+    });
+  }
+
+  findings.forEach(function (el) {
+    el.addEventListener("toggle", updateToggleAllLabel);
+  });
+
+  if (resetBtn) {
+    resetBtn.addEventListener("click", function () {
+      state.zone = "all";
+      state.sev = "all";
+      state.query = "";
+      if (searchInput) searchInput.value = "";
+      applyFilters();
+    });
+  }
+
+  jumpBtns.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var targetId = btn.getAttribute("data-jump-finding");
+      if (!targetId) return;
+      state.zone = "all";
+      state.sev = "all";
+      state.query = "";
+      if (searchInput) searchInput.value = "";
+      applyFilters();
+      var el = document.getElementById(targetId);
+      if (el) {
+        el.open = true;
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        updateToggleAllLabel();
+      }
+    });
+  });
+
+  var printClosed = [];
+  window.addEventListener("beforeprint", function () {
+    printClosed = findings.filter(function (el) {
+      return !el.open;
+    });
+    findings.forEach(function (el) {
+      el.hidden = false;
+      el.open = true;
+    });
+    if (emptyState) emptyState.hidden = true;
+  });
+  window.addEventListener("afterprint", function () {
+    printClosed.forEach(function (el) {
+      el.open = false;
+    });
+    printClosed = [];
+    applyFilters();
+  });
+
+  initTheme();
+  applyFilters();
+})();
+
+</script>
+</body>
+</html>
