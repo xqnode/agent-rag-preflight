@@ -56,7 +56,7 @@ SKIP_MD_DIRS = frozenset(
 )
 REQUIRED_DOCS = (
     "README.md",
-    "README.zh-CN.md",
+    "README.en.md",
     "skills/agent-rag-preflight/SKILL.md",
     "skills/agent-rag-preflight/references/production-rubric.md",
     "skills/agent-rag-preflight/references/playbooks-map.md",
@@ -198,7 +198,7 @@ def _check_single_site_url(url: str, rel: str, expected_medium: str | None) -> l
     if unquoted_lower == "/courses" or unquoted_lower.startswith("/courses/"):
         if raw_path not in ALLOWED_COURSE_PATHS:
             issues.append(f"Unlisted course URL path '{parsed.path}' in {rel}")
-        if rel == "README.md":
+        if rel == "README.en.md":
             issues.append(f"Course URL path '{parsed.path}' is forbidden in English {rel}")
     qs = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
     bad_param = any(len(vs) != 1 or not vs[0] for vs in qs.values())
@@ -251,7 +251,7 @@ def _iter_site_urls(text: str) -> list[str]:
 def _check_md_urls(text: str, rel: str, errors: list[str]) -> None:
     expected_medium = (
         "readme"
-        if rel in {"README.md", "README.zh-CN.md"}
+        if rel in {"README.md", "README.en.md"}
         else ("preflight" if rel.endswith("playbooks-map.md") else None)
     )
     seen_urls: set[str] = set()
