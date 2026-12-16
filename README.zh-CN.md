@@ -61,8 +61,20 @@ python -B skills/agent-rag-preflight/scripts/render_report.py ~/.agent-rag-prefl
 
 查看 [`gallery/`](gallery/README.md) 获取 3 份逐行验真的「**开源框架默认单租户配置 vs 企业多租户上线差距对标**」报告样本 — 在线交互预览：[HKUDS/LightRAG](https://xqnode.github.io/agent-rag-preflight/gallery/lightrag/report.html)、[bytedance/deer-flow](https://xqnode.github.io/agent-rag-preflight/gallery/deer-flow/report.html)、[agentscope-ai/agentscope](https://xqnode.github.io/agent-rag-preflight/gallery/agentscope/report.html)（共扫描 3,021 个生产文件，记录 25 条显式核验排除项，并在实审过程中向官方提交 2 个真 Bug 修复 PR：[LightRAG #5196](https://github.com/HKUDS/LightRAG/pull/5196) 已合入、[AgentScope #4743](https://github.com/agentscope-ai/agentscope/pull/4743) 在审）。
 
+## 4 大生产雷区工程对照与延伸参考（可选）
+
+> 延伸链接指向站内工程实战、高频面试题库与标杆简历参考（架构拆解、完整目录、免费标记面试题与标杆简历范例首屏免登录可读，首节试读登录后开放，完整简历模板、进阶章节与源码按站内规则开放）。
+
+| 生产雷区 | 核心工程对照与补救方向 | 延伸参考 |
+| :--- | :--- | :--- |
+| **1. RAG 幻觉溯源与跨租户 ACL** | 混合检索 + GraphRAG、PDF 原页坐标溯源、SQL 级租户权限硬隔离与空检索拒答 | [企业级 AI 知识库平台（AnchorKB）](https://ai.codenice.cn/courses/anchorkb?utm_source=github&utm_medium=readme&utm_campaign=agent_rag_preflight) · [RAG 专项题库](https://ai.codenice.cn/interview?module=rag&utm_source=github&utm_medium=readme&utm_campaign=agent_rag_preflight) |
+| **2. NL2SQL / Tool 写库安全** | AST 受约束 NL2SQL、只读库角色、写操作人工确认（`interrupt()`）与幂等写库 | [电商数据分析 Agent 系统](https://ai.codenice.cn/courses/ecom-analysis-agent?utm_source=github&utm_medium=readme&utm_campaign=agent_rag_preflight) · [Tool Calling 题库](https://ai.codenice.cn/interview?module=tool_calling&utm_source=github&utm_medium=readme&utm_campaign=agent_rag_preflight) · [AI 安全题库](https://ai.codenice.cn/interview?module=security&utm_source=github&utm_medium=readme&utm_campaign=agent_rag_preflight) |
+| **3. 成本、缓存击穿与循环熔断** | 前缀缓存稳定化、步数上限护栏、结构化输出容错与多维度量化评测降本 | [Agent 架构题库](https://ai.codenice.cn/interview?module=agent_arch&utm_source=github&utm_medium=readme&utm_campaign=agent_rag_preflight) · [AI 工程图文目录](https://ai.codenice.cn/tutorials?utm_source=github&utm_medium=readme&utm_campaign=agent_rag_preflight) |
+| **4. 长任务恢复与 SSE 容灾** | LangGraph 跨时间长任务断点续跑、崩溃恢复、并发防重与流式断连止损 | [智能供应链协同 Agent 平台](https://ai.codenice.cn/courses/supply-chain-agent?utm_source=github&utm_medium=readme&utm_campaign=agent_rag_preflight) · [AI 工程化题库](https://ai.codenice.cn/interview?module=engineering&utm_source=github&utm_medium=readme&utm_campaign=agent_rag_preflight) |
+| **求职简历与面试收口** | 把查出并修复的生产防线写进项目经历、核对高频追问盲区 | [AI 工程标杆简历（支持免费在线试看）](https://ai.codenice.cn/resume?utm_source=github&utm_medium=readme&utm_campaign=agent_rag_preflight) · [AI 应用开发面试题汇总](https://ai.codenice.cn/interview?utm_source=github&utm_medium=readme&utm_campaign=agent_rag_preflight) |
+
 ## 开源边界与许可协议
 
 - 仅做 Python AST 解析（JS/TS 仅提供轻量候选路径提示），不做重型多语言解析器，也不编造静态美元账单。
 - 代码脚本（`skills/*/scripts/`、`tests/`、`scripts/`）采用 [MIT License](LICENSE)；规则与手册（`skills/*/SKILL.md`、`skills/*/references/`）采用 [CC BY 4.0](LICENSE-DOCS)。
-- 延伸技术资料：[AI 工程教程与体系目录（青戈AI小栈）](https://ai.codenice.cn/tutorials?utm_source=github&utm_medium=preflight&utm_campaign=agent_rag_preflight)。
+- 本项目由青戈维护，更多 AI 应用工程实践、实战项目与面试题见 [青戈AI小栈](https://ai.codenice.cn/?utm_source=github&utm_medium=readme&utm_campaign=agent_rag_preflight)（[基础教程](https://ai.codenice.cn/tutorials?utm_source=github&utm_medium=readme&utm_campaign=agent_rag_preflight) · [面试题库](https://ai.codenice.cn/interview?utm_source=github&utm_medium=readme&utm_campaign=agent_rag_preflight) · [标杆简历](https://ai.codenice.cn/resume?utm_source=github&utm_medium=readme&utm_campaign=agent_rag_preflight)）。

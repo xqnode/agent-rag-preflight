@@ -18,6 +18,7 @@ Verifies:
 from __future__ import annotations
 
 import ast
+import html
 import os
 import re
 import shutil
@@ -72,8 +73,20 @@ FORBIDDEN_PHRASES = (
     "CHAT_MODEL",
 )
 LEAKED_PATH_RE = re.compile(r"(?:[a-z]:[/\\](?:codedemos|users[/\\]))", re.IGNORECASE)
-FORBIDDEN_URL_PREFIXES = ("/vip", "/courses/")
-URL_RE = re.compile(r"https://ai\.codenice\.cn[^\s)`\"'>]+")
+FORBIDDEN_URL_PREFIXES = ("/vip",)
+ALLOWED_COURSE_PATHS = frozenset(
+    {
+        "/courses/anchorkb",
+        "/courses/ecom-analysis-agent",
+        "/courses/supply-chain-agent",
+    }
+)
+ALLOWED_UTM_MEDIUMS = frozenset({"readme", "preflight"})
+URL_RE = re.compile(
+    r"(?:https?:)?//[^\s)`\"'>]*ai(?:\.|%2e)codenice(?:\.|%2e)cn[^\s)`\"'>]*", re.IGNORECASE
+)
+_MD_LINK_TARGET_RE = re.compile(r"\]\(([^)\s]+)\)|href=[\"']([^\"'\s]+)[\"']", re.IGNORECASE)
+_HTML_ENTITY_RE = re.compile(r"&(?:#\d+|#x[0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]+);")
 EXT_ASSET_URL_RE = re.compile(r"https?://", re.IGNORECASE)
 MD_HR_RE = re.compile(r"^(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$")
 
@@ -158,16 +171,96 @@ def _check_renderer_assets(errors: list[str]) -> None:
                 errors.append("Forbidden inset box-shadow bar in report.css")
 
 
+def _has_unsafe_path(raw_path: str) -> bool:
+    unquoted = urllib.parse.unquote(raw_path)
+    if (
+        ";" in raw_path
+        or "\\" in raw_path
+        or "\\" in unquoted
+        or "//" in raw_path
+        or "//" in unquoted
+    ):
+        return True
+    return any(seg in {".", ".."} for seg in unquoted.split("/"))
+
+
+def _check_single_site_url(url: str, rel: str, expected_medium: str | None) -> list[str]:
+    parsed = urllib.parse.urlsplit(url)
+    issues: list[str] = []
+    if parsed.scheme != "https" or parsed.netloc != "ai.codenice.cn":
+        issues.append(f"Invalid site scheme or host in {url} ({rel})")
+    raw_path = parsed.path or "/"
+    unquoted_lower = urllib.parse.unquote(raw_path).lower()
+    if _has_unsafe_path(raw_path) or any(
+        unquoted_lower.startswith(pfx) for pfx in FORBIDDEN_URL_PREFIXES
+    ):
+        issues.append(f"Forbidden URL path '{parsed.path}' in {rel}")
+    if unquoted_lower == "/courses" or unquoted_lower.startswith("/courses/"):
+        if raw_path not in ALLOWED_COURSE_PATHS:
+            issues.append(f"Unlisted course URL path '{parsed.path}' in {rel}")
+        if rel == "README.md":
+            issues.append(f"Course URL path '{parsed.path}' is forbidden in English {rel}")
+    qs = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+    bad_param = any(len(vs) != 1 or not vs[0] for vs in qs.values())
+    medium = qs.get("utm_medium", [""])[0]
+    if (
+        bad_param
+        or qs.get("utm_source") != ["github"]
+        or qs.get("utm_campaign") != ["agent_rag_preflight"]
+        or medium not in ALLOWED_UTM_MEDIUMS
+        or (expected_medium is not None and medium != expected_medium)
+    ):
+        issues.append(f"Invalid or missing UTM on {url} in {rel}")
+    return issues
+
+
+def _decode_entities(raw: str) -> str:
+    return _HTML_ENTITY_RE.sub(lambda m: html.unescape(m.group(0)), raw)
+
+
+def _is_site_candidate(url: str) -> bool:
+    return "ai.codenice.cn" in urllib.parse.unquote(urllib.parse.urlsplit(url).netloc).lower()
+
+
+def _iter_site_urls(text: str) -> list[str]:
+    found: list[tuple[int, str]] = []
+    covered: list[tuple[int, int]] = []
+    for m in _MD_LINK_TARGET_RE.finditer(text):
+        grp = 1 if m.group(1) is not None else 2
+        raw = m.group(grp)
+        if grp == 1 and raw.startswith("<") and raw.endswith(">"):
+            raw = raw[1:-1]
+        decoded = _decode_entities(raw)
+        if _is_site_candidate(decoded):
+            found.append((m.start(grp), decoded))
+            covered.append((m.start(grp), m.end(grp)))
+    for m in URL_RE.finditer(text):
+        if any(s <= m.start() and m.end() <= e for s, e in covered):
+            continue
+        delimited = (m.start() > 0 and text[m.start() - 1] in "(\"'<") or (
+            m.end() < len(text) and text[m.end()] in ")\"'>"
+        )
+        cleaned = m.group(0) if delimited else m.group(0).rstrip(".,;:!?。，；：")
+        decoded = _decode_entities(cleaned)
+        if _is_site_candidate(decoded):
+            found.append((m.start(), decoded))
+    found.sort(key=lambda item: item[0])
+    return [url for _, url in found]
+
+
 def _check_md_urls(text: str, rel: str, errors: list[str]) -> None:
-    for url in URL_RE.findall(text):
-        parsed = urllib.parse.urlparse(url)
-        if any(parsed.path.startswith(pfx) for pfx in FORBIDDEN_URL_PREFIXES):
-            errors.append(f"Forbidden URL path '{parsed.path}' in {rel}")
-        qs = urllib.parse.parse_qs(parsed.query)
-        if parsed.path not in {"", "/"} and (
-            qs.get("utm_source") != ["github"] or qs.get("utm_campaign") != ["agent_rag_preflight"]
-        ):
-            errors.append(f"Invalid or missing UTM on {url} in {rel}")
+    expected_medium = (
+        "readme"
+        if rel in {"README.md", "README.zh-CN.md"}
+        else ("preflight" if rel.endswith("playbooks-map.md") else None)
+    )
+    seen_urls: set[str] = set()
+    for url in _iter_site_urls(text):
+        if rel.endswith("playbooks-map.md"):
+            if url in seen_urls:
+                errors.append(f"Duplicate playbook URL {url} in {rel}")
+            seen_urls.add(url)
+        errors.extend(_check_single_site_url(url, rel, expected_medium))
 
 
 def _check_single_markdown(md: Path, errors: list[str]) -> None:

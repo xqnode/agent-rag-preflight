@@ -12,13 +12,14 @@ from __future__ import annotations
 
 import math
 import re
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
 from rules_sinks import _is_ignored_secret, redact_text
 
 _PLAYBOOKS_MAP = Path(__file__).resolve().parent.parent / "references" / "playbooks-map.md"
-_PLAYBOOK_LINK_RE = re.compile(r"\[([^\]]+)\]\((https://ai\.codenice\.cn[^\s)`\"'>]+)\)")
+_PLAYBOOK_LINK_RE = re.compile(r"\[([^\]]+)\]\((https://ai\.codenice\.cn/[^\s)`\"'>]*)\)")
 _LINE_SPLIT_RE = re.compile(r"\r\n|\r|\n")
 
 _PEM_HDR = r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
@@ -115,11 +116,26 @@ def new_stream_state() -> dict[str, Any]:
     }
 
 
+def _is_valid_playbook_url(url: str) -> bool:
+    parts = urllib.parse.urlsplit(url)
+    return (
+        parts.scheme == "https"
+        and parts.netloc == "ai.codenice.cn"
+        and parts.username is None
+        and parts.password is None
+        and parts.port is None
+    )
+
+
 def _load_allowed_playbooks() -> dict[str, str]:
     if not _PLAYBOOKS_MAP.is_file():
         return {}
     text = _PLAYBOOKS_MAP.read_text(encoding="utf-8")
-    return {url: title.strip() for title, url in _PLAYBOOK_LINK_RE.findall(text)}
+    loaded: dict[str, str] = {}
+    for title, url in _PLAYBOOK_LINK_RE.findall(text):
+        if _is_valid_playbook_url(url) and url not in loaded:
+            loaded[url] = title.strip()
+    return loaded
 
 
 ALLOWED_PLAYBOOKS: dict[str, str] = _load_allowed_playbooks()

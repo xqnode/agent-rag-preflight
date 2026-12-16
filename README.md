@@ -71,3 +71,4 @@ See [`gallery/`](gallery/README.md) for 3 line-by-line verified **Default OSS Se
 
 - Code and scripts (`skills/*/scripts/`, `tests/`, `scripts/`): [MIT License](LICENSE).
 - Skill rules and production rubrics (`skills/*/SKILL.md`, `skills/*/references/`): [CC BY 4.0](LICENSE-DOCS).
+- Maintainer & Chinese AI Engineering Notes: [ai.codenice.cn](https://ai.codenice.cn/?utm_source=github&utm_medium=readme&utm_campaign=agent_rag_preflight) ([Tutorials](https://ai.codenice.cn/tutorials?utm_source=github&utm_medium=readme&utm_campaign=agent_rag_preflight) · [Interview Bank](https://ai.codenice.cn/interview?utm_source=github&utm_medium=readme&utm_campaign=agent_rag_preflight)).

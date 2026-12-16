@@ -989,6 +989,161 @@ class TestRenderReport(unittest.TestCase):
             res = report_model.normalize_report_data({**base_pass, **bad_patch})
             self.assertEqual(res["verdict"], expected_v)
 
+    def test_playbooks_whitelist_and_repo_url_gate(self) -> None:
+        # 1. All 10 playbooks-map.md entries (6 original + 4 added) load verbatim with zero dupes.
+        utm_pf = "utm_source=github&utm_medium=preflight&utm_campaign=agent_rag_preflight"
+        expected_entries = {
+            f"https://ai.codenice.cn/interview?module=rag&{utm_pf}": (
+                "RAG Engineering Guide & Checklist"
+            ),
+            f"https://ai.codenice.cn/interview?module=tool_calling&{utm_pf}": (
+                "Tool Calling & AI Security Notes"
+            ),
+            f"https://ai.codenice.cn/interview?module=security&{utm_pf}": ("AI Security Checklist"),
+            f"https://ai.codenice.cn/interview?module=agent_arch&{utm_pf}": (
+                "Agent Architecture & Guardrails"
+            ),
+            f"https://ai.codenice.cn/interview?module=engineering&{utm_pf}": (
+                "AI Production Engineering Notes"
+            ),
+            f"https://ai.codenice.cn/tutorials?{utm_pf}": "AI Engineering Tutorials Index",
+            f"https://ai.codenice.cn/courses/anchorkb?{utm_pf}": (
+                "Enterprise RAG Reference (AnchorKB)"
+            ),
+            f"https://ai.codenice.cn/courses/ecom-analysis-agent?{utm_pf}": (
+                "NL2SQL & HITL Agent Reference"
+            ),
+            f"https://ai.codenice.cn/courses/supply-chain-agent?{utm_pf}": (
+                "Durable LangGraph Agent Reference"
+            ),
+            f"https://ai.codenice.cn/resume?{utm_pf}": (
+                "AI Engineering Resume Examples (Free Preview)"
+            ),
+        }
+        self.assertEqual(report_security.ALLOWED_PLAYBOOKS, expected_entries)
+        raw_map = report_security._PLAYBOOKS_MAP.read_text(encoding="utf-8")
+        raw_matches = report_security._PLAYBOOK_LINK_RE.findall(raw_map)
+        self.assertEqual(len(raw_matches), len(expected_entries))
+        for url, title in expected_entries.items():
+            self.assertEqual(
+                report_security.sanitize_playbook_entry(url), {"title": title, "url": url}
+            )
+
+        # Spoofed host / userinfo / unlisted / wrong-medium URLs must be rejected.
+        self.assertFalse(
+            report_security._is_valid_playbook_url(
+                f"https://ai.codenice.cn@example.org/docs?{utm_pf}"
+            )
+        )
+        self.assertFalse(
+            report_security._is_valid_playbook_url(f"https://ai.codenice.cn.evil.com/docs?{utm_pf}")
+        )
+        for rejected in (
+            f"https://ai.codenice.cn/vip?{utm_pf}",
+            f"https://ai.codenice.cn/courses/ai-gateway?{utm_pf}",
+            "https://ai.codenice.cn/courses/anchorkb"
+            "?utm_source=github&utm_medium=readme&utm_campaign=agent_rag_preflight",
+        ):
+            self.assertIsNone(report_security.sanitize_playbook_entry(rejected))
+
+        # 2. prescan.py CLI STDOUT must never emit site URLs.
+        import prescan  # noqa: E402
+
+        buf = io.StringIO()
+        fixture = str(ROOT / "fixtures" / "vulnerable-rag-agent")
+        with redirect_stdout(buf):
+            rc = prescan.main([fixture])
+        self.assertEqual(rc, 0)
+        self.assertNotIn("codenice.cn", buf.getvalue().lower())
+
+        # 3. scripts/check_repo.py URL gate loaded without mutating global sys.path.
+        import importlib.util  # noqa: E402
+
+        path_before = list(sys.path)
+        spec = importlib.util.spec_from_file_location(
+            "check_repo_gate", ROOT / "scripts" / "check_repo.py"
+        )
+        assert spec is not None and spec.loader is not None
+        check_repo = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(check_repo)
+        self.assertEqual(sys.path, path_before)
+
+        utm_rm = "utm_source=github&utm_medium=readme&utm_campaign=agent_rag_preflight"
+        utm_rm_html = "utm_source=github&amp;utm_medium=readme&amp;utm_campaign=agent_rag_preflight"
+        good_cases = [
+            ("README.md", f"[ok](https://ai.codenice.cn/?{utm_rm})"),
+            ("README.md", f"[ok](<https://ai.codenice.cn/tutorials?{utm_rm}>)"),
+            ("README.md", f'<a href="https://ai.codenice.cn/?{utm_rm_html}">ok</a>'),
+            ("README.md", "[other](https://github.com/example/ai.codenice.cn)"),
+            ("README.zh-CN.md", f"[ok](https://ai.codenice.cn/courses/anchorkb?{utm_rm})"),
+            ("README.zh-CN.md", f"见 https://ai.codenice.cn/?{utm_rm}。"),
+            (
+                "skills/agent-rag-preflight/references/playbooks-map.md",
+                f"[ok](https://ai.codenice.cn/resume?{utm_pf})",
+            ),
+        ]
+        for rel, md_text in good_cases:
+            errs: list[str] = []
+            check_repo._check_md_urls(md_text, rel, errs)
+            self.assertEqual(errs, [], f"Unexpected errors for {rel} -> {md_text}: {errs}")
+
+        bad_cases = [
+            ("README.md", "[bad](https://ai.codenice.cn)"),
+            ("README.md", "[bad](//ai.codenice.cn/courses/anchorkb)"),
+            ("README.md", f"[bad](https://ai%2ecodenice.cn/vip?{utm_rm})"),
+            ("README.md", f"[bad](https://o'neil@ai.codenice.cn/vip?{utm_rm})"),
+            ("README.md", f"[bad](HTTPS://AI.CODENICE.CN/vip?{utm_rm})"),
+            ("README.md", f"[bad](http://ai.codenice.cn/?{utm_rm})"),
+            ("README.zh-CN.md", f"[bad](https://ai.codenice.cn@example.org/docs?{utm_rm})"),
+            ("README.zh-CN.md", f"[bad](https://user@ai.codenice.cn/resume?{utm_rm})"),
+            ("README.zh-CN.md", f"[bad](https://ai.codenice.cn.evil.com/resume?{utm_rm})"),
+            ("README.zh-CN.md", f"[bad](https://ai.codenice.cn/vip?{utm_rm})"),
+            ("README.zh-CN.md", f"[bad](https://ai.codenice.cn/VIP/plans?{utm_rm})"),
+            ("README.zh-CN.md", f"[bad](https://ai.codenice.cn/%2e/vip?{utm_rm})"),
+            ("README.zh-CN.md", f"[bad](https://ai.codenice.cn/resume/../vip?{utm_rm})"),
+            ("README.md", f"[bad](https://ai.codenice.cn/./courses/anchorkb?{utm_rm})"),
+            ("README.zh-CN.md", f"[bad](https://ai.codenice.cn/courses?{utm_rm})"),
+            ("README.zh-CN.md", f"[bad](https://ai.codenice.cn/courses/ai-gateway?{utm_rm})"),
+            ("README.zh-CN.md", f"[bad](https://ai.codenice.cn/courses/AnchorKB?{utm_rm})"),
+            ("README.zh-CN.md", f"[bad](https://ai.codenice.cn/courses/anchorkb;foo?{utm_rm})"),
+            ("README.zh-CN.md", f"[bad](https://ai.codenice.cn/courses/anchorkb/?{utm_rm})"),
+            ("README.md", f"[bad](https://ai.codenice.cn/courses/anchorkb?{utm_rm})"),
+            ("README.zh-CN.md", f"[bad](https://ai.codenice.cn/tutorials?{utm_pf})"),
+            (
+                "skills/agent-rag-preflight/references/playbooks-map.md",
+                f"[bad](https://ai.codenice.cn/resume?{utm_rm})",
+            ),
+            ("README.zh-CN.md", f"[bad](https://ai.codenice.cn/resume?{utm_rm}&utm_medium=evil)"),
+            ("README.md", f"[bad](https://ai.codenice.cn/?{utm_rm}&amp;utm_medium=evil)"),
+            (
+                "README.zh-CN.md",
+                f"[bad](https://ai.codenice.cn/interview?{utm_rm}&module=&module=rag)",
+            ),
+            (
+                "README.zh-CN.md",
+                f"[bad](https://ai.codenice.cn/interview?module=rag&region=&{utm_rm})",
+            ),
+            (
+                "README.zh-CN.md",
+                f"[bad](https://ai.codenice.cn/interview?module=rag&copy=1&copy=2&{utm_rm})",
+            ),
+            ("README.md", f"[bad](https://ai.codenice.cn/?{utm_rm}&utm_medium=)"),
+            ("README.md", f"[bad](https://ai.codenice.cn/?{utm_rm}&utm_source=)"),
+            (
+                "skills/agent-rag-preflight/references/playbooks-map.md",
+                f"[bad](https://ai.codenice.cn/resume?{utm_pf}!)",
+            ),
+            ("README.md", "[bad](https://ai.codenice.cn/)"),
+            (
+                "skills/agent-rag-preflight/references/playbooks-map.md",
+                f"[a](https://ai.codenice.cn/resume?{utm_pf}) [b](https://ai.codenice.cn/resume?{utm_pf})",
+            ),
+        ]
+        for rel, md_text in bad_cases:
+            errs = []
+            check_repo._check_md_urls(md_text, rel, errs)
+            self.assertTrue(errs, f"Expected URL gate to reject {rel} -> {md_text}")
+
 
 if __name__ == "__main__":
     unittest.main()
