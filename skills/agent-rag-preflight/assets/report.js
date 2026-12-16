@@ -19,6 +19,35 @@
   var jumpBtns = Array.prototype.slice.call(document.querySelectorAll("[data-jump-finding]"));
 
   var state = { zone: "all", sev: "all", query: "" };
+  var ui = {
+    theme_light: "Light theme",
+    theme_dark: "Dark theme",
+    expand_all: "Expand all",
+    collapse_all: "Collapse all",
+    copy_md: "Copy Markdown",
+    copied_md: "Copied Markdown",
+    copy_fail: "Copy failed",
+    shown_tpl: "{shown} of {total} shown",
+  };
+
+  function readPayloadData() {
+    var node = document.getElementById("preflight-markdown-data");
+    if (!node) return {};
+    try {
+      var parsed = JSON.parse(node.textContent || "{}");
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch (_err) {
+      return {};
+    }
+  }
+
+  (function loadUiLabels() {
+    var data = readPayloadData();
+    if (!data.ui || typeof data.ui !== "object") return;
+    Object.keys(ui).forEach(function (k) {
+      if (typeof data.ui[k] === "string" && data.ui[k]) ui[k] = data.ui[k];
+    });
+  })();
 
   function safeGetStorage(key) {
     try {
@@ -40,7 +69,7 @@
     root.setAttribute("data-theme", theme);
     if (themeBtn) {
       var isDark = theme === "dark";
-      themeBtn.textContent = isDark ? "Light theme" : "Dark theme";
+      themeBtn.textContent = isDark ? ui.theme_light : ui.theme_dark;
       themeBtn.setAttribute("aria-pressed", String(isDark));
     }
   }
@@ -66,7 +95,7 @@
       shown.every(function (el) {
         return el.open;
       });
-    toggleAllBtn.textContent = allOpen ? "Collapse all" : "Expand all";
+    toggleAllBtn.textContent = allOpen ? ui.collapse_all : ui.expand_all;
   }
 
   function applyFilters() {
@@ -102,7 +131,9 @@
     });
 
     if (visibleCounter) {
-      visibleCounter.textContent = visible + " of " + findings.length + " shown";
+      visibleCounter.textContent = ui.shown_tpl
+        .replace("{shown}", String(visible))
+        .replace("{total}", String(findings.length));
     }
     if (emptyState && findings.length > 0) {
       emptyState.hidden = visible > 0;
@@ -111,14 +142,8 @@
   }
 
   function readMarkdownPayload() {
-    var node = document.getElementById("preflight-markdown-data");
-    if (!node) return "";
-    try {
-      var parsed = JSON.parse(node.textContent || "{}");
-      return typeof parsed.markdown === "string" ? parsed.markdown : "";
-    } catch (_err) {
-      return "";
-    }
+    var parsed = readPayloadData();
+    return typeof parsed.markdown === "string" ? parsed.markdown : "";
   }
 
   function copyWithFallback(text) {
@@ -165,9 +190,9 @@
       var md = readMarkdownPayload();
       if (!md) return;
       copyWithFallback(md).then(function (ok) {
-        copyBtn.textContent = ok ? "Copied Markdown" : "Copy failed";
+        copyBtn.textContent = ok ? ui.copied_md : ui.copy_fail;
         window.setTimeout(function () {
-          copyBtn.textContent = "Copy Markdown";
+          copyBtn.textContent = ui.copy_md;
         }, 1800);
       });
     });

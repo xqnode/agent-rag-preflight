@@ -7,8 +7,8 @@
 > **本地预扫与离线报告隐私边界**：Stage 1 预扫脚本（`prescan.py`）与 Stage 3 报告渲染器（`render_report.py`）均仅依赖 Python 标准库、零第三方包、零 API Key、零网络请求、无网页源码上传，自动跳过 `.env*`、私钥与服务账号 JSON，并对全部 JSON/HTML 输出执行全局密钥脱敏且严禁写入目标仓内。Stage 2 语义复核在你本机选用的宿主 Coding Agent（Claude Code / Codex / Cursor / 本地模型）内完成，遵循你所选宿主自身的数据隐私边界。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/preflight-report-dark.png">
-  <img alt="agent-rag-preflight 离线单文件 HTML 上线准入报告预览" src="assets/preflight-report-light.png">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/preflight-report-zh-dark.png">
+  <img alt="agent-rag-preflight 离线单文件 HTML 上线准入报告预览（中文）" src="assets/preflight-report-zh-light.png">
 </picture>
 
 ## 为什么不用裸 Linter 或直接让模型盲审？

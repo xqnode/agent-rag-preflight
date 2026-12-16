@@ -19,9 +19,11 @@ from __future__ import annotations
 
 import ast
 import html
+import json
 import os
 import re
 import shutil
+import string
 import subprocess
 import sys
 import urllib.parse
@@ -153,6 +155,81 @@ def _check_scripts(errors: list[str]) -> None:
         )
 
 
+def _walk_json_strings(obj: object) -> list[str]:
+    if isinstance(obj, str):
+        return [obj]
+    if isinstance(obj, list):
+        return [s for item in obj for s in _walk_json_strings(item)]
+    if isinstance(obj, dict):
+        return [s for k, v in obj.items() for s in (_walk_json_strings(k) + _walk_json_strings(v))]
+    return []
+
+
+def _format_fields(tpl: str, path: str, errors: list[str]) -> set[str] | None:
+    try:
+        fields = {f for _, f, _, _ in string.Formatter().parse(tpl) if f is not None}
+        tpl.format(**{f: 0 for f in fields})
+        return fields
+    except (KeyError, ValueError, IndexError) as exc:
+        errors.append(f"Invalid format template in i18n.json {path}: {exc}")
+        return None
+
+
+def _check_i18n_pair(en_val: object, zh_val: object, path: str, errors: list[str]) -> None:
+    if type(en_val) is not type(zh_val):
+        errors.append(
+            f"i18n.json type mismatch at '{path}': "
+            f"{type(en_val).__name__} != {type(zh_val).__name__}"
+        )
+        return
+    if isinstance(en_val, str) and isinstance(zh_val, str):
+        en_f = _format_fields(en_val, f"en.{path}", errors)
+        zh_f = _format_fields(zh_val, f"zh.{path}", errors)
+        if en_f is not None and zh_f is not None and en_f != zh_f:
+            errors.append(f"i18n.json placeholder mismatch at '{path}': {en_f} != {zh_f}")
+    elif isinstance(en_val, dict) and isinstance(zh_val, dict) and path != "playbook_titles":
+        if set(en_val) != set(zh_val):
+            errors.append(f"i18n.json '{path}' keys differ between 'en' and 'zh'")
+            return
+        for k in sorted(en_val):
+            _check_i18n_pair(en_val[k], zh_val[k], f"{path}.{k}", errors)
+    elif isinstance(en_val, list) and isinstance(zh_val, list) and len(en_val) != len(zh_val):
+        errors.append(f"i18n.json '{path}' list lengths differ between 'en' and 'zh'")
+
+
+def _validate_i18n_data(data: object, errors: list[str]) -> None:
+    if any(EXT_ASSET_URL_RE.search(s) for s in _walk_json_strings(data)):
+        errors.append("External URL forbidden in decoded offline asset: i18n.json")
+    if not isinstance(data, dict) or set(data.keys()) != {"en", "zh"}:
+        errors.append("i18n.json must contain exact top-level keys {'en', 'zh'}")
+        return
+    en, zh = data["en"], data["zh"]
+    if not isinstance(en, dict) or not isinstance(zh, dict) or set(en) != set(zh):
+        errors.append("i18n.json 'en' and 'zh' top-level keys must match")
+        return
+    for key in ("verdicts", "zone_status", "zones", "sev_labels", "js", "md", "fb"):
+        if not isinstance(en.get(key), dict) or not isinstance(zh.get(key), dict):
+            errors.append(f"i18n.json missing required dict section '{key}'")
+    for key in sorted(en):
+        _check_i18n_pair(en[key], zh[key], key, errors)
+
+
+def _check_i18n_asset(errors: list[str]) -> None:
+    asset = ASSETS_DIR / "i18n.json"
+    if not asset.is_file():
+        errors.append(f"Missing renderer asset: {asset.relative_to(ROOT).as_posix()}")
+        return
+    raw = asset.read_text(encoding="utf-8")
+    if EXT_ASSET_URL_RE.search(raw):
+        errors.append("External URL forbidden in offline asset: i18n.json")
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        errors.append(f"Invalid JSON in i18n.json: {exc}")
+        return
+    _validate_i18n_data(data, errors)
+
+
 def _check_renderer_assets(errors: list[str]) -> None:
     for asset_name in ("report.css", "report.js"):
         asset = ASSETS_DIR / asset_name
@@ -169,6 +246,7 @@ def _check_renderer_assets(errors: list[str]) -> None:
                 errors.append("Forbidden decorative border-left/inline-start rule in report.css")
             if re.search(r"box-shadow\s*:[^;]*inset", content, re.IGNORECASE):
                 errors.append("Forbidden inset box-shadow bar in report.css")
+    _check_i18n_asset(errors)
 
 
 def _has_unsafe_path(raw_path: str) -> bool:

@@ -64,11 +64,12 @@ one-line reason (e.g., parameterized SQL, RLS policy, single-tenant CLI scope).
 ### Stage 3: Offline HTML & Markdown Go-Live Report
 
 Write verified results to `~/.agent-rag-preflight/<project>/report_input.json` (`project_name`,
-`verdict`: `BLOCK|CONDITIONAL|PASS`, `verdict_summary`, `scan_stats`, `zones` keyed by
-`zone_1_rag`..`zone_4_resilience` with `status`: `BLOCK|WARN|PASS|N/A` and `score`/`summary`,
-`findings` with `rule_id`/`severity` (`P0|P1|Info`)/`title`/`file`/`line`/`impact`/`fix_summary`/
-`before_code`/`after_code`, `top_actions`, `dismissed`, `unverified`, and ≤2 verbatim `playbooks`
-URLs from `references/playbooks-map.md`), then render offline HTML:
+`lang`: `"zh"` for Chinese requests or `"en"` for English, `verdict`: `BLOCK|CONDITIONAL|PASS`,
+`verdict_summary`, `scan_stats`, `zones` keyed by `zone_1_rag`..`zone_4_resilience` with `status`:
+`BLOCK|WARN|PASS|N/A` and `score`/`summary`, `findings` with `rule_id`/`severity` (`P0|P1|Info`)/
+`title`/`file`/`line`/`impact`/`fix_summary`/`before_code`/`after_code`, `top_actions`, `dismissed`,
+`unverified`, and ≤2 verbatim `playbooks` URLs from `references/playbooks-map.md`; write report
+prose in the user's language and match `lang`), then render offline HTML:
 
 ```bash
 python -B <SKILL_DIR>/scripts/render_report.py ~/.agent-rag-preflight/<project>/report_input.json --project <TARGET_REPO> --open

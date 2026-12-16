@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from prescan import TIER_A_META, TIER_B_META
+from report_sections import get_ui, normalize_lang
 from report_security import safe_nonneg_int, sanitize_playbook_entry, scrub_report_secrets
 from report_snippets import extract_safe_snippet, normalize_snippet
 
@@ -52,18 +53,18 @@ def _resolve_zone_key(raw_zone: Any) -> str | None:
 
 
 def _normalize_findings(
-    raw_findings: Any, project_root: Path | None, schema_warnings: list[dict[str, str]]
+    raw_findings: Any, project_root: Path | None, warnings: list[dict[str, str]], fb: dict[str, str]
 ) -> list[dict[str, Any]]:
     normalized: list[dict[str, Any]] = []
     for raw in raw_findings or []:
         if not isinstance(raw, dict):
-            _warn(schema_warnings, "findings", "Non-object entry in findings array; verify input.")
+            _warn(warnings, "findings", "Non-object entry in findings array; verify input.")
             continue
         rule_id = str(raw.get("rule_id") or "CUSTOM").strip().upper()
         zone_id = _resolve_zone_key(raw.get("zone")) or RULE_TO_ZONE.get(rule_id)
         if zone_id is None:
             zone_id = "zone_1_rag"
-            _warn(schema_warnings, f"finding:{rule_id}", f"Unknown zone {raw.get('zone')!r}.")
+            _warn(warnings, f"finding:{rule_id}", f"Unknown zone {raw.get('zone')!r}.")
         file_rel = str(raw.get("file") or "").strip().replace("\\", "/")
         line_num = safe_nonneg_int(raw.get("line"), 0)
         loc = f"{file_rel}:{line_num}" if file_rel and line_num > 0 else (file_rel or "repo-wide")
@@ -71,7 +72,7 @@ def _normalize_findings(
         if snippet is None and project_root is not None and file_rel and line_num > 0:
             snippet = extract_safe_snippet(project_root, file_rel, line_num, rule_id)
         before_code = (
-            "# [Redacted R07 credential pattern — rotate and load via environment variables]"
+            fb["r07_before"]
             if rule_id == "R07" and raw.get("before_code")
             else str(raw.get("before_code") or "").strip("\n")
         )
@@ -81,13 +82,13 @@ def _normalize_findings(
                 "zone": zone_id,
                 "zone_code": ZONE_BY_ID[zone_id][0],
                 "severity": _normalize_severity(raw.get("severity")),
-                "title": str(raw.get("title") or f"{rule_id} production gap").strip(),
+                "title": str(raw.get("title") or fb["f_title"].format(rule_id=rule_id)).strip(),
                 "file": file_rel,
                 "line": line_num,
                 "location": loc,
-                "impact": str(raw.get("impact") or "Unverified production risk.").strip(),
+                "impact": str(raw.get("impact") or fb["f_impact"]).strip(),
                 "verification_note": str(raw.get("verification_note") or "").strip(),
-                "fix_summary": str(raw.get("fix_summary") or "Apply minimal fix.").strip(),
+                "fix_summary": str(raw.get("fix_summary") or fb["f_fix"]).strip(),
                 "code_snippet": snippet,
                 "before_code": before_code,
                 "after_code": str(raw.get("after_code") or "").strip("\n"),
@@ -103,15 +104,16 @@ def _normalize_findings(
 
 def _zone_status_rank(entry: dict[str, Any]) -> int:
     tok = str(entry.get("status") or "").strip().upper()
-    return (
-        3
-        if tok in {"BLOCK", "FAIL"}
-        else (0 if tok in {"N/A", "NA"} else (1 if tok == "PASS" else 2))
-    )
+    return {"BLOCK": 3, "FAIL": 3, "N/A": 0, "NA": 0, "PASS": 1}.get(tok, 2)
 
 
 def _worse_verdict(cur: str, cand: str) -> str:
     return cur if VERDICT_RANK[cur] >= VERDICT_RANK[cand] else cand
+
+
+def _bad_zone_verdict(cur: str, raw_status: Any) -> str:
+    st = str(raw_status or "").strip().upper()
+    return _worse_verdict(cur, "BLOCK" if st in {"BLOCK", "FAIL"} else "CONDITIONAL")
 
 
 def _index_raw_zones(
@@ -133,14 +135,12 @@ def _index_raw_zones(
         _warn(warnings, "zones", "Malformed zones field; expected JSON object or array.")
     for raw_key, entry in entries:
         if not isinstance(entry, dict):
-            st = str(entry or "").strip().upper()
-            extra = _worse_verdict(extra, "BLOCK" if st in {"BLOCK", "FAIL"} else "CONDITIONAL")
+            extra = _bad_zone_verdict(extra, entry)
             _warn(warnings, f"zones:{raw_key}", "Malformed zone entry; expected JSON object.")
             continue
         zid = _resolve_zone_key(raw_key)
         if zid is None:
-            st = str(entry.get("status") or "").strip().upper()
-            extra = _worse_verdict(extra, "BLOCK" if st in {"BLOCK", "FAIL"} else "CONDITIONAL")
+            extra = _bad_zone_verdict(extra, entry.get("status"))
             _warn(warnings, f"zones:{raw_key or 'missing_id'}", f"Unrecognized zone {raw_key!r}.")
             continue
         if zid in indexed:
@@ -171,50 +171,50 @@ def _compute_zone_score(raw_score: Any, status: str, p0: int, p1: int, info: int
     return min(score, 30) if status == "BLOCK" else (min(score, 65) if status == "WARN" else score)
 
 
-def _zone_fallback_summary(status: str, p0: int, p1: int, has_src: bool) -> str:
-    if status == "BLOCK":
-        return f"{p0} blocker(s) require resolution." if p0 else "Zone marked BLOCK."
-    if status == "WARN":
-        if p1:
-            return f"{p1} warning(s) flagged for hardening."
-        return "Zone marked WARN — hardening required." if has_src else "Not reviewed in Stage-2."
-    return "Not applicable to target scope." if status == "N/A" else "Verified safe."
+def _zone_fallback_summary(st: str, p0: int, p1: int, has_src: bool, fb: dict[str, str]) -> str:
+    if st == "BLOCK":
+        return fb["z_block_p0"].format(p0=p0) if p0 else fb["z_block"]
+    if st == "WARN":
+        return fb["z_warn_p1"].format(p1=p1) if p1 else fb["z_warn" if has_src else "z_unreviewed"]
+    return fb["z_na"] if st == "N/A" else fb["z_pass"]
 
 
 def _normalize_zones(
-    raw_zones: Any, findings: list[dict[str, Any]], schema_warnings: list[dict[str, str]]
+    raw_zones: Any,
+    findings: list[dict[str, Any]],
+    warnings: list[dict[str, str]],
+    ui: dict[str, Any],
 ) -> tuple[list[dict[str, Any]], str]:
-    indexed, extra_verdict = _index_raw_zones(raw_zones, schema_warnings)
+    indexed, extra_verdict = _index_raw_zones(raw_zones, warnings)
     zones: list[dict[str, Any]] = []
-    for zid, code, name, short_name in ZONE_DEFS:
+    for zid, code, def_name, def_short in ZONE_DEFS:
+        z_name, z_short = ui["zones"].get(zid, (def_name, def_short))
         zf = [f for f in findings if f["zone"] == zid]
         p0, p1, info = (sum(f["severity"] == s for f in zf) for s in ("P0", "P1", "Info"))
         src = indexed.get(zid, {})
-        status = _resolve_zone_status(src.get("status"), p0, p1, bool(src))
-        score = (
-            _compute_zone_score(src.get("score"), status, p0, p1, info)
-            if (src or p0 or p1)
-            else None
-        )
-        fb = _zone_fallback_summary(status, p0, p1, bool(src))
+        st = _resolve_zone_status(src.get("status"), p0, p1, bool(src))
+        sc = _compute_zone_score(src.get("score"), st, p0, p1, info) if (src or p0 or p1) else None
+        fb_txt = _zone_fallback_summary(st, p0, p1, bool(src), ui["fb"])
         zones.append(
             {
                 "id": zid,
                 "code": code,
-                "name": str(src.get("name") or name).strip(),
-                "short_name": short_name,
-                "status": status,
-                "score": score,
+                "name": str(src.get("name") or z_name).strip(),
+                "short_name": z_short,
+                "status": st,
+                "score": sc,
                 "p0_count": p0,
                 "p1_count": p1,
                 "info_count": info,
-                "summary": str(src.get("summary") or fb).strip(),
+                "summary": str(src.get("summary") or fb_txt).strip(),
             }
         )
     return zones, extra_verdict
 
 
-def _normalize_actions(raw_actions: Any, findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _normalize_actions(
+    raw_actions: Any, findings: list[dict[str, Any]], fb: dict[str, str]
+) -> list[dict[str, Any]]:
     by_loc = {(f["rule_id"], f["location"]): f["id"] for f in findings}
     by_rule: dict[str, list[str]] = {}
     for f in findings:
@@ -230,7 +230,7 @@ def _normalize_actions(raw_actions: Any, findings: list[dict[str, Any]]) -> list
         actions.append(
             {
                 "priority": idx,
-                "title": str(raw.get("title") or f"Action {idx}").strip(),
+                "title": str(raw.get("title") or fb["act_title"].format(idx=idx)).strip(),
                 "rule_id": rule,
                 "location": loc,
                 "action": str(raw.get("action") or "").strip(),
@@ -239,12 +239,11 @@ def _normalize_actions(raw_actions: Any, findings: list[dict[str, Any]]) -> list
         )
     if actions:
         return actions
+    keys = ("title", "rule_id", "location")
     return [
         {
             "priority": i,
-            "title": f["title"],
-            "rule_id": f["rule_id"],
-            "location": f["location"],
+            **{k: f[k] for k in keys},
             "action": f["fix_summary"],
             "finding_id": f["id"],
         }
@@ -254,16 +253,16 @@ def _normalize_actions(raw_actions: Any, findings: list[dict[str, Any]]) -> list
 
 def _normalize_scan_stats(raw_stats: Any) -> dict[str, Any]:
     s = raw_stats if isinstance(raw_stats, dict) else {}
-    raw_errs = s.get("parse_errors")
-    errs: list[dict[str, Any]] = []
+    raw_errs, errs = s.get("parse_errors"), []
     if isinstance(raw_errs, list):
         for e in raw_errs:
             lbl = str(e or "").strip() if not isinstance(e, dict) else ""
-            errs.append(
+            item = (
                 e
                 if isinstance(e, dict)
                 else {"file": lbl or "unknown", "error_type": "ParseError" if lbl else "Bad"}
             )
+            errs.append(item)
     elif raw_errs is not None:
         errs.append({"file": "scan_stats.parse_errors", "error_type": "MalformedParseErrors"})
     return {
@@ -278,7 +277,7 @@ def _normalize_scan_stats(raw_stats: Any) -> dict[str, Any]:
 
 
 def _normalize_unverified(
-    raw_unverified: Any, scan_stats: dict[str, Any], schema_warnings: list[dict[str, str]]
+    raw_unv: Any, stats: dict[str, Any], warnings: list[dict[str, str]], fb: dict[str, str]
 ) -> list[dict[str, Any]]:
     merged: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
@@ -294,26 +293,24 @@ def _normalize_unverified(
         _add(
             str(err.get("file") or "unknown").strip().replace("\\", "/"),
             "parse_error",
-            str(err.get("note") or err.get("error_type") or "AST parse error").strip(),
+            str(err.get("note") or err.get("error_type") or fb["u_parse_default"]).strip(),
         )
-        for err in scan_stats["parse_errors"]
+        for err in stats["parse_errors"]
     )
-    if scan_stats["parse_error_count"] > parse_rows:
-        diff = scan_stats["parse_error_count"] - parse_rows
-        _add("stage-1-ast", "parse_error", f"{diff} additional file(s) failed AST parsing.")
-    if scan_stats["truncated"]:
-        _add("stage-1-walker", "truncated_scope", "Stage-1 budget truncated; raise --max-files.")
-    if cnt := scan_stats["skipped_large_files"]:
-        _add("stage-1-walker", "skipped_large_files", f"{cnt} file(s) exceeded 512 KB cap.")
-    if raw_unverified is not None and not isinstance(raw_unverified, list):
+    if (diff := stats["parse_error_count"] - parse_rows) > 0:
+        _add("stage-1-ast", "parse_error", fb["u_parse_more"].format(diff=diff))
+    if stats["truncated"]:
+        _add("stage-1-walker", "truncated_scope", fb["u_trunc"])
+    if cnt := stats["skipped_large_files"]:
+        _add("stage-1-walker", "skipped_large_files", fb["u_large"].format(cnt=cnt))
+    if raw_unv is not None and not isinstance(raw_unv, list):
         _add("unverified", "schema_warning", "Malformed unverified field; expected JSON array.")
-    raw_items = raw_unverified if isinstance(raw_unverified, list) else []
-    for item in [*raw_items, *schema_warnings]:
+    for item in [*(raw_unv if isinstance(raw_unv, list) else []), *warnings]:
         if isinstance(item, dict):
             scope = str(item.get("scope") or item.get("file") or "external").strip()
             cat = str(item.get("category") or "manual_check").strip()
             detail = str(item.get("detail") or item.get("note") or "").strip()
-            _add(scope, cat, detail or "Unverified scope (detail omitted).")
+            _add(scope, cat, detail or fb["u_detail_omitted"])
         else:
             text = str(item or "").strip()
             _add("unverified", "manual_check" if text else "schema_warning", text or "Invalid item")
@@ -330,21 +327,25 @@ def _resolve_min_verdict(
     return "PASS"
 
 
-def normalize_report_data(raw: dict[str, Any], project_root: Path | None = None) -> dict[str, Any]:
+def normalize_report_data(
+    raw: dict[str, Any], project_root: Path | None = None, lang: str | None = None
+) -> dict[str, Any]:
     """Validate, enrich, redact, and enforce fail-closed verdict invariants on Stage-2 input."""
     if not isinstance(raw, dict):
         raise ValueError("report_input.json root must be a JSON object")
     data = scrub_report_secrets(raw)
     if "findings" in data and not isinstance(data["findings"], list):
         raise ValueError("findings must be a JSON array")
+    resolved_lang = normalize_lang(lang if lang is not None else data.get("lang"))
+    ui = get_ui(resolved_lang)
     schema_warnings: list[dict[str, str]] = []
     if "scan_stats" in data and not isinstance(data["scan_stats"], dict):
         _warn(schema_warnings, "scan_stats", "Malformed or null scan_stats; verify coverage.")
     scan_stats = _normalize_scan_stats(data.get("scan_stats"))
-    findings = _normalize_findings(data.get("findings"), project_root, schema_warnings)
-    zones, extra_verdict = _normalize_zones(data.get("zones"), findings, schema_warnings)
-    unverified = _normalize_unverified(data.get("unverified"), scan_stats, schema_warnings)
-
+    fb = ui["fb"]
+    findings = _normalize_findings(data.get("findings"), project_root, schema_warnings, fb)
+    zones, extra_verdict = _normalize_zones(data.get("zones"), findings, schema_warnings, ui)
+    unverified = _normalize_unverified(data.get("unverified"), scan_stats, schema_warnings, fb)
     p0, p1 = (sum(f["severity"] == s for f in findings) for s in ("P0", "P1"))
     min_v = _resolve_min_verdict(p0, p1, zones, unverified, extra_verdict)
     req_v = str(data.get("verdict") or min_v).strip().upper()
@@ -354,45 +355,42 @@ def normalize_report_data(raw: dict[str, Any], project_root: Path | None = None)
         {
             "rule_id": str(d.get("rule_id") or "-").strip().upper(),
             "location": str(d.get("location") or d.get("file") or "repo-wide").strip(),
-            "status": str(d.get("status") or "Dismissed").strip(),
-            "reason": str(d.get("reason") or "Verified safe during Stage-2 review.").strip(),
+            "status": str(d.get("status") or fb["d_status"]).strip(),
+            "reason": str(d.get("reason") or fb["d_reason"]).strip(),
         }
         for d in (data.get("dismissed") if isinstance(data.get("dismissed"), list) else [])
         if isinstance(d, dict)
     ]
     playbooks = [
-        entry
+        e
         for pb in (data.get("playbooks") if isinstance(data.get("playbooks"), list) else [])
-        if isinstance(pb, dict) and (entry := sanitize_playbook_entry(str(pb.get("url") or "")))
+        if isinstance(pb, dict) and (e := sanitize_playbook_entry(str(pb.get("url") or "")))
     ][:2]
     raw_stack = data.get("tech_stack") if isinstance(data.get("tech_stack"), list) else []
     now_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     summaries = {
-        "BLOCK": f"Go-live blocked by {p0} verified P0 blocker(s) and {p1} P1 warning(s)."
-        if p0
-        else "Go-live blocked by zone-level gate failure; resolve blocked zone.",
-        "CONDITIONAL": f"Conditional: 0 P0 blockers, {p1} warning(s) or unverified scope(s).",
-        "PASS": "All 4 production zones passed Stage-2 with zero unverified blind spots.",
+        "BLOCK": fb["block_p0"].format(p0=p0, p1=p1) if p0 else fb["block_zone"],
+        "CONDITIONAL": fb["cond"].format(p1=p1),
+        "PASS": fb["pass"],
     }
     raw_summary = str(data.get("verdict_summary") or "").strip()
     proj = str(data.get("project_name") or (project_root.name if project_root else "unknown"))
     return scrub_report_secrets(
         {
             "schema_version": str(data.get("schema_version") or "1.0"),
+            "lang": resolved_lang,
             "project_name": proj.strip(),
             "repo_ref": str(data.get("repo_ref") or "").strip(),
             "audited_at": str(data.get("audited_at") or now_utc).strip(),
-            "auditor": str(data.get("auditor") or "Host Coding Agent").strip(),
+            "auditor": str(data.get("auditor") or ui["default_auditor"]).strip(),
             "tech_stack": [str(t).strip() for t in raw_stack if str(t).strip()],
             "verdict": verdict,
-            "verdict_summary": summaries[verdict]
-            if (escalated or not raw_summary)
-            else raw_summary,
+            "verdict_summary": summaries[verdict] if escalated or not raw_summary else raw_summary,
             "counts": {"p0": p0, "p1": p1, "total": len(findings), "dismissed": len(dismissed)},
             "scan_stats": scan_stats,
             "zones": zones,
             "findings": findings,
-            "top_actions": _normalize_actions(data.get("top_actions"), findings),
+            "top_actions": _normalize_actions(data.get("top_actions"), findings, fb),
             "dismissed": dismissed,
             "unverified": unverified,
             "playbooks": playbooks,

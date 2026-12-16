@@ -1144,6 +1144,149 @@ class TestRenderReport(unittest.TestCase):
             check_repo._check_md_urls(md_text, rel, errs)
             self.assertTrue(errs, f"Expected URL gate to reject {rel} -> {md_text}")
 
+    def test_bilingual_zh_report_html_markdown_cli_and_i18n(self) -> None:
+        raw = _sample_report_input()
+        raw["lang"] = "zh-CN"
+        raw["playbooks"] = [
+            {
+                "title": "Spoofed",
+                "url": "https://ai.codenice.cn/courses/anchorkb"
+                "?utm_source=github&utm_medium=preflight&utm_campaign=agent_rag_preflight",
+            },
+            {
+                "title": "Spoofed 2",
+                "url": "https://ai.codenice.cn/resume"
+                "?utm_source=github&utm_medium=preflight&utm_campaign=agent_rag_preflight",
+            },
+        ]
+        norm = report_model.normalize_report_data(
+            raw, project_root=ROOT / "fixtures" / "vulnerable-rag-agent"
+        )
+        self.assertEqual(norm["lang"], "zh")
+        self.assertEqual(norm["zones"][0]["name"], "RAG 幻觉溯源与跨租户 ACL")
+        self.assertEqual(norm["zones"][1]["short_name"], "工具安全")
+
+        html_doc = render_report.render_html_from_normalized(norm)
+        for zh_marker in (
+            '<html lang="zh-CN"',
+            "阻断 · 暂勿上线",
+            "复制 Markdown",
+            "深色主题",
+            "四大生产雷区就绪度",
+            "上线前 Top 3 优先动作",
+            "已核验风险台账",
+            "已排除误报与核验安全项",
+            "未验证范围与解析诊断",
+            "由 agent-rag-preflight 本地生成",
+            "企业级 AI 知识库实战对照（AnchorKB）",
+            "AI 工程标杆简历（支持免费试看）",
+            "浅色主题",
+            "全部折叠",
+        ):
+            self.assertIn(zh_marker, html_doc)
+        body_only = html_doc.split("<body", 1)[1].split("<script>", 1)[0]
+        for en_leak in ("BLOCK · DO NOT SHIP", "4-Zone Production Readiness", "P0 Blockers"):
+            self.assertNotIn(en_leak, body_only)
+
+        md = render_report.build_markdown_summary(norm)
+        for md_marker in (
+            "# 生产上线准入体检报告:",
+            "**上线裁决**",
+            "## 四大雷区就绪度",
+            "## 已核验风险项",
+        ):
+            self.assertIn(md_marker, md)
+
+        # CLI --lang zh-CN / invalid --lang fr must work and gracefully fall back without crashing.
+        with tempfile.TemporaryDirectory() as tmp:
+            in_file = Path(tmp) / "in.json"
+            out_zh = Path(tmp) / "zh.html"
+            out_fr = Path(tmp) / "fr.html"
+            en_payload = _sample_report_input()
+            in_file.write_text(json.dumps(en_payload), encoding="utf-8")
+            with redirect_stdout(io.StringIO()):
+                self.assertEqual(
+                    render_report.main([str(in_file), "--lang", "zh-CN", "--out", str(out_zh)]), 0
+                )
+                self.assertEqual(
+                    render_report.main([str(in_file), "--lang", "fr", "--out", str(out_fr)]), 0
+                )
+            self.assertIn('<html lang="zh-CN"', out_zh.read_text(encoding="utf-8"))
+            self.assertIn('<html lang="en"', out_fr.read_text(encoding="utf-8"))
+
+        # Strict normalize_lang + zh fallback strings (zero English leak on minimal zh payload).
+        import report_sections  # noqa: E402
+
+        self.assertEqual(report_sections.normalize_lang("zh-"), "en")
+        self.assertEqual(report_sections.normalize_lang("zh-Hans"), "zh")
+        self.assertEqual(report_sections.normalize_lang(123), "en")
+        min_zh = report_model.normalize_report_data(
+            {
+                "lang": "zh",
+                "findings": [{"rule_id": "R01", "severity": "P1"}],
+                "dismissed": [{"rule_id": "R04", "location": "a.py:1"}],
+                "unverified": [{"scope": "gateway"}],
+                "scan_stats": {
+                    "truncated": True,
+                    "skipped_large_files": 1,
+                    "parse_errors": [{"file": "broken.py"}],
+                },
+            }
+        )
+        min_md = render_report.build_markdown_summary(min_zh)
+        for zh_fb in (
+            "R01 生产风险项",
+            "按最小改动方案修复。",
+            "Stage-1 扫描配额已截断",
+            "超过 512 KB",
+            "AST 解析错误",
+            "未验证范围（未提供具体说明）。",
+        ):
+            self.assertIn(zh_fb, min_md)
+        for en_fb in (
+            "production gap",
+            "Apply minimal fix",
+            "Stage-1 budget truncated",
+            "AST parse error",
+            "detail omitted",
+        ):
+            self.assertNotIn(en_fb, min_md)
+
+        # _validate_i18n_data must reject missing dicts, mismatched placeholders, and escaped URLs.
+        import importlib.util  # noqa: E402
+
+        spec = importlib.util.spec_from_file_location(
+            "check_repo_i18n", ROOT / "scripts" / "check_repo.py"
+        )
+        assert spec is not None and spec.loader is not None
+        gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate)
+        base_i18n = json.loads(
+            (ROOT / "skills" / "agent-rag-preflight" / "assets" / "i18n.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        # 1) Missing section 'js' on both sides must report error without KeyError.
+        no_js = {k: {dk: dv for dk, dv in v.items() if dk != "js"} for k, v in base_i18n.items()}
+        errs: list[str] = []
+        gate._validate_i18n_data(no_js, errs)
+        self.assertTrue(any("js" in e for e in errs))
+        # 2) Mismatched placeholder, nested format spec, bad conversion, or type mismatch caught.
+        for bad_val in ("有条件放行：{count}", "{p1:{width}}", "{p1!q}", None):
+            bad_ph = json.loads(json.dumps(base_i18n))
+            bad_ph["zh"]["fb"]["cond"] = bad_val
+            errs = []
+            gate._validate_i18n_data(bad_ph, errs)
+            self.assertTrue(errs, f"Expected _validate_i18n_data to reject {bad_val!r}")
+        # 3) JSON-escaped external URL (\u003a) must be caught after decoding.
+        raw_bad_url = json.dumps(base_i18n, ensure_ascii=False).replace(
+            "Stage-2 核验安全", "https\\u003a//example.org"
+        )
+        bad_url = json.loads(raw_bad_url)
+        errs = []
+        gate._validate_i18n_data(bad_url, errs)
+        self.assertTrue(any("External URL" in e for e in errs))
+
 
 if __name__ == "__main__":
     unittest.main()

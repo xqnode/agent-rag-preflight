@@ -29,6 +29,8 @@ from prescan import _atomic_write_text, is_inside_directory, safe_project_slug  
 from report_model import normalize_report_data  # noqa: E402
 from report_sections import (  # noqa: E402
     esc,
+    get_ui,
+    normalize_lang,
     render_dismissed,
     render_findings,
     render_footer,
@@ -64,34 +66,39 @@ def _md_cell(value: Any) -> str:
 
 def build_markdown_summary(report: dict[str, Any]) -> str:
     """Build a crisp, HR-free Markdown summary for one-click clipboard copy."""
+    ui = get_ui(report.get("lang", "en"))
+    md_ui = ui["md"]
     c = report["counts"]
     lines = [
-        f"# Production Preflight Report: {_md_inline(report['project_name'])}",
+        f"# {md_ui['title']}: {_md_inline(report['project_name'])}",
         "",
-        f"**Go-Live Verdict**: `{report['verdict']}` "
-        f"(P0 Blockers: {c['p0']}, P1 Warnings: {c['p1']}, Dismissed FPs: {c['dismissed']})",
+        md_ui["verdict_line"].format(
+            verdict=report["verdict"], p0=c["p0"], p1=c["p1"], dismissed=c["dismissed"]
+        ),
     ]
     if report["repo_ref"]:
         lines.append(
-            f"**Target Ref**: `{_md_inline(report['repo_ref'])}` · "
-            f"**Audited**: {_md_inline(report['audited_at'])}"
+            md_ui["ref_line"].format(
+                ref=_md_inline(report["repo_ref"]), at=_md_inline(report["audited_at"])
+            )
         )
-    lines.extend(["", _md_inline(report["verdict_summary"]), "", "## 4-Zone Readiness", ""])
-    lines.append("| Zone | Status | Score | Summary |")
+    lines.extend(["", _md_inline(report["verdict_summary"]), "", md_ui["h_zones"], ""])
+    lines.append(md_ui["zones_cols"])
     lines.append("| :--- | :---: | :---: | :--- |")
     for z in report["zones"]:
         sc = f"{z['score']}/100" if isinstance(z["score"], int) else "N/A"
+        st = ui["zone_status"].get(z["status"], z["status"])
         lines.append(
             f"| {_md_cell(z['code'])} {_md_cell(z['name'])} | "
-            f"{_md_cell(z['status'])} | {sc} | {_md_cell(z['summary'])} |"
+            f"{_md_cell(st)} | {sc} | {_md_cell(z['summary'])} |"
         )
 
     if report["findings"]:
         lines += [
             "",
-            "## Verified Findings",
+            md_ui["h_findings"],
             "",
-            "| Rule | Severity | Location | Impact | Minimal Fix |",
+            md_ui["findings_cols"],
             "| :---: | :---: | :--- | :--- | :--- |",
         ]
         for f in report["findings"]:
@@ -102,14 +109,14 @@ def build_markdown_summary(report: dict[str, Any]) -> str:
             )
 
     if report["top_actions"]:
-        lines += ["", "## Top Pre-Launch Actions", ""]
+        lines += ["", md_ui["h_actions"], ""]
         for act in report["top_actions"]:
             loc = f" (`{_md_inline(act['location'])}`)" if act["location"] else ""
             title, action = _md_inline(act["title"]), _md_inline(act["action"])
             lines.append(f"{act['priority']}. **{title}**{loc}: {action}")
 
     if report["dismissed"]:
-        lines += ["", "## Dismissed / Verified Safe", ""]
+        lines += ["", md_ui["h_dismissed"], ""]
         lines += [
             f"- `{_md_inline(d['rule_id'])}` (`{_md_inline(d['location'])}`): "
             f"{_md_inline(d['reason'])}"
@@ -117,7 +124,7 @@ def build_markdown_summary(report: dict[str, Any]) -> str:
         ]
 
     if report["unverified"]:
-        lines += ["", "## Unverified / Parse Diagnostics", ""]
+        lines += ["", md_ui["h_unverified"], ""]
         lines += [
             f"- `{_md_inline(u['scope'])}` [{_md_inline(u['category'])}]: {_md_inline(u['detail'])}"
             for u in report["unverified"]
@@ -128,26 +135,28 @@ def build_markdown_summary(report: dict[str, Any]) -> str:
 
 def render_html_from_normalized(report: dict[str, Any]) -> str:
     """Render an already-normalized, redacted report dictionary into standalone HTML."""
+    lang = normalize_lang(report.get("lang", "en"))
+    ui = get_ui(lang)
     css = (_ASSETS_DIR / "report.css").read_text(encoding="utf-8")
     js = (_ASSETS_DIR / "report.js").read_text(encoding="utf-8")
-    md_payload = safe_json_for_script({"markdown": build_markdown_summary(report)})
-    title = f"{report['project_name']} · Production Preflight ({report['verdict']})"
+    md_payload = safe_json_for_script({"markdown": build_markdown_summary(report), "ui": ui["js"]})
+    title = f"{report['project_name']} · {ui['title_suffix']} ({report['verdict']})"
 
     sections = "\n".join(
         [
             render_hero(report),
-            render_zones(report["zones"]),
-            render_top_actions(report["top_actions"]),
-            render_findings(report["findings"], report["zones"]),
-            render_dismissed(report["dismissed"]),
-            render_unverified(report["unverified"], report["scan_stats"]),
-            render_footer(report["playbooks"]),
+            render_zones(report["zones"], lang),
+            render_top_actions(report["top_actions"], lang),
+            render_findings(report["findings"], report["zones"], lang),
+            render_dismissed(report["dismissed"], lang),
+            render_unverified(report["unverified"], report["scan_stats"], lang),
+            render_footer(report["playbooks"], lang),
         ]
     )
 
     return (
         "<!DOCTYPE html>\n"
-        '<html lang="en" data-theme="light">\n'
+        f'<html lang="{esc(ui["html_lang"])}" data-theme="light">\n'
         "<head>\n"
         '<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
@@ -165,8 +174,10 @@ def render_html_from_normalized(report: dict[str, Any]) -> str:
         '<span class="brand-sep">/</span>'
         f'<span class="brand-project">{esc(report["project_name"])}</span></div>'
         '<div class="topbar-actions">'
-        '<button type="button" id="btn-copy-md" class="btn btn-primary">Copy Markdown</button>'
-        '<button type="button" id="btn-theme" class="btn" aria-pressed="false">Dark theme</button>'
+        '<button type="button" id="btn-copy-md" class="btn btn-primary">'
+        f"{esc(ui['btn_copy_md'])}</button>"
+        '<button type="button" id="btn-theme" class="btn" aria-pressed="false">'
+        f"{esc(ui['btn_dark'])}</button>"
         "</div></div></header>\n"
         f'<main class="page">\n{sections}\n</main>\n'
         f'<script type="application/json" id="preflight-markdown-data">{md_payload}</script>\n'
@@ -176,9 +187,13 @@ def render_html_from_normalized(report: dict[str, Any]) -> str:
     )
 
 
-def render_html_report(raw: dict[str, Any], project_root: Path | None = None) -> str:
+def render_html_report(
+    raw: dict[str, Any], project_root: Path | None = None, lang: str | None = None
+) -> str:
     """Normalize, redact, and render a self-contained offline HTML preflight report."""
-    return render_html_from_normalized(normalize_report_data(raw, project_root=project_root))
+    return render_html_from_normalized(
+        normalize_report_data(raw, project_root=project_root, lang=lang)
+    )
 
 
 def default_report_path(project_name: str) -> Path:
@@ -194,6 +209,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("input_json", help="Path to Stage-2 verified report_input.json.")
     p.add_argument("--project", help="Optional target repo root (read-only snippet + write guard).")
     p.add_argument("--out", help="Explicit output HTML path (must be outside --project repo).")
+    p.add_argument("--lang", help="Override report UI language (e.g. en, zh, zh-CN; fallback en).")
     p.add_argument("--open", action="store_true", help="Open rendered HTML in default browser.")
     return p
 
@@ -226,7 +242,7 @@ def main(argv: list[str] | None = None) -> int:
             return _emit_error(f"Project directory not found: {project_root}", 1)
 
     try:
-        report = normalize_report_data(raw, project_root=project_root)
+        report = normalize_report_data(raw, project_root=project_root, lang=args.lang)
     except (ValueError, RecursionError, OverflowError) as exc:
         return _emit_error(f"Invalid report input: {exc}", 1)
     out_path = (
